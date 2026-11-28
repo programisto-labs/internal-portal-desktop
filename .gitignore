@@ -6,3 +6,6 @@ dist/
 *.p12
 signing.p12
 scripts/*.dmg
+# Passkeys (docs/passkeys.md) : générés par scripts/prepare-passkeys-signing.js en release
+build/embedded.provisionprofile
+build/entitlements.mac.passkeys.plist

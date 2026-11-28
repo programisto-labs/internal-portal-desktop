@@ -100,6 +100,19 @@ jobs:
             || { echo "::error::No Developer ID Application identity in MAC_CERTS."; exit 1; }
           echo "CSC_KEYCHAIN=$keychain" >> "$GITHUB_ENV"
 
+      # Passkeys natives (docs/passkeys.md) : Associated Domains n'est valable qu'avec un profil de
+      # provisionnement embarqué. Sans le secret MAC_PROVISIONING_PROFILE, le build reste identique.
+      - name: Prepare passkeys signing (optional)
+        env:
+          MAC_PROVISIONING_PROFILE: ${{ secrets.MAC_PROVISIONING_PROFILE }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          LASCO_PASSKEY_DOMAINS: ${{ vars.LASCO_PASSKEY_DOMAINS }}
+        run: |
+          set -euo pipefail
+          args="$(node scripts/prepare-passkeys-signing.js)"
+          echo "PASSKEY_BUILDER_ARGS=$args" >> "$GITHUB_ENV"
+          if [ -n "$args" ]; then echo "Passkeys: Associated Domains enabled"; else echo "Passkeys: no provisioning profile, skipped"; fi
+
       - name: Build and publish macOS release
         env:
           # Prefer repo secret if set; otherwise use the Actions token (contents: write).
@@ -111,7 +124,7 @@ jobs:
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         # publish:mac sets forceCodeSigning: the build fails instead of shipping an unsigned app.
-        run: npm run publish:mac
+        run: npm run publish:mac -- $PASSKEY_BUILDER_ARGS
 
       - name: Verify the published app is signed and notarized
         run: |
@@ -122,6 +135,10 @@ jobs:
             codesign -dv "$app" 2>&1 | grep -q "TeamIdentifier=${{ secrets.APPLE_TEAM_ID }}"
             spctl --assess --type execute --verbose=2 "$app"
             xcrun stapler validate "$app"
+            if [ -n "${PASSKEY_BUILDER_ARGS:-}" ]; then
+              test -f "$app/Contents/embedded.provisionprofile"
+              codesign -d --entitlements - "$app" 2>/dev/null | grep -q "webcredentials:"
+            fi
           done
           # Running apps pick their architecture's zip from latest-mac.yml: both must be listed.
           grep -q -- "-arm64-mac.zip" dist/latest-mac.yml

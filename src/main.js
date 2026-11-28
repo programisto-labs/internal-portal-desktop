@@ -1,5 +1,6 @@
 const { app, BrowserWindow, WebContentsView, clipboard, ipcMain, nativeImage, nativeTheme, dialog, shell, Menu, Notification, screen, Tray, globalShortcut, session, systemPreferences } = require('electron');
 const { installPortalMediaPermissions } = require('./media-permissions');
+const { configurePlatformPasskeys } = require('./passkeys');
 const fs = require('fs');
 const path = require('path');
 const http = require('http');
@@ -4057,6 +4058,8 @@ if (!app.requestSingleInstanceLock()) {
     session.defaultSession.setPermissionRequestHandler((_wc, permission, callback) => callback(localViewPermission(permission)));
     session.defaultSession.setPermissionCheckHandler((_wc, permission) => localViewPermission(permission));
     nativeTheme.themeSource = getSettings().themeSource;
+    // Passkeys natives (docs/passkeys.md) : seulement avec le profil Associated Domains embarqué.
+    configurePlatformPasskeys(app);
     // Bloqueur de pubs (docs/adblock.md) : jamais sur les pages de Lasco (portail, API, connexion).
     sharedAdblock().setProtectedUrlMatcher((url) => isPortalNavigationUrl(url) || isApiHostNavigationUrl(url));
     if (VM_MODE) {
