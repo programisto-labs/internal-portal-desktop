@@ -1,5 +1,14 @@
 # Changelog
 
+## [2.13.2](https://github.com/programisto-labs/internal-portal-desktop/compare/v2.13.1...v2.13.2) (2026-11-28)
+
+
+### Corrections
+
+* **deps-dev:** Bump sharp from 0.34.5 to 0.35.5 ([#95](https://github.com/programisto-labs/internal-portal-desktop/issues/95)) ([8fd163d](https://github.com/programisto-labs/internal-portal-desktop/commit/8fd163d3196fcb1263ae1a9a4b58712451f23293))
+* **deps-dev:** Bump the build-tooling group across 1 directory with 3 updates ([#94](https://github.com/programisto-labs/internal-portal-desktop/issues/94)) ([1d43c67](https://github.com/programisto-labs/internal-portal-desktop/commit/1d43c676275448ccd74d3f1fad27a32cb172f812))
+* **deps:** Bump the electron group across 1 directory with 2 updates ([#93](https://github.com/programisto-labs/internal-portal-desktop/issues/93)) ([7da1d4a](https://github.com/programisto-labs/internal-portal-desktop/commit/7da1d4a13b440dbfd47ea207655967a56955c97b))
+
 ## [2.13.1](https://github.com/programisto-labs/internal-portal-desktop/compare/v2.13.0...v2.13.1) (2026-11-28)
 
 
