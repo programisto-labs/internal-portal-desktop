@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; script-src 'none'">
+<title>Lasco</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #1b1b1d; color: #f2f2f2; }
+  body { font: 13px/1.4 -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif; display: flex; flex-direction: column; -webkit-user-select: none; user-select: none; }
+  header { padding: 18px 20px 8px; }
+  h1 { margin: 0; font-size: 16px; font-weight: 600; }
+  p { margin: 4px 0 0; color: rgba(255,255,255,0.7); }
+  .notice { margin: 8px 20px 0; padding: 10px 12px; border-radius: 8px; background: rgba(255,204,0,0.14); color: #ffd60a; }
+  .notice button { margin-top: 8px; }
+  main { flex: 1; overflow: auto; padding: 8px 20px 12px; }
+  h2 { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: rgba(255,255,255,0.55); margin: 12px 0 8px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+  .source { display: flex; flex-direction: column; gap: 6px; padding: 6px; border: 2px solid transparent; border-radius: 10px; background: rgba(255,255,255,0.06); color: inherit; text-align: left; font: inherit; cursor: default; }
+  .source:hover { background: rgba(255,255,255,0.1); }
+  .source[aria-pressed="true"] { border-color: #0a84ff; }
+  .source:focus-visible { outline: 2px solid #5ac8fa; outline-offset: 1px; }
+  .thumb { aspect-ratio: 16 / 9; width: 100%; border-radius: 6px; background: #000 center / contain no-repeat; }
+  .name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  footer { display: flex; align-items: center; gap: 10px; padding: 12px 20px 16px; border-top: 1px solid rgba(255,255,255,0.08); }
+  footer label { flex: 1; display: flex; align-items: center; gap: 6px; }
+  footer label[hidden] { display: none; }
+  .spacer { flex: 1; }
+  button.action { min-width: 96px; min-height: 32px; padding: 0 14px; border: 0; border-radius: 8px; background: rgba(255,255,255,0.12); color: inherit; font: inherit; }
+  button.primary { background: #0a84ff; color: #fff; }
+  button.primary:disabled { opacity: .45; }
+  button.action:focus-visible { outline: 2px solid #5ac8fa; outline-offset: 1px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+  <header>
+    <h1 id="title"></h1>
+    <p id="subtitle"></p>
+  </header>
+  <div class="notice" id="notice" hidden>
+    <div id="notice-text"></div>
+    <button class="action" id="open-settings" type="button"></button>
+  </div>
+  <main>
+    <p id="empty" hidden></p>
+    <section id="screens-section"><h2 id="screens-title"></h2><div class="grid" id="screens" role="list"></div></section>
+    <section id="windows-section"><h2 id="windows-title"></h2><div class="grid" id="windows" role="list"></div></section>
+  </main>
+  <footer>
+    <label id="audio-row" hidden><input type="checkbox" id="audio"> <span id="audio-label"></span></label>
+    <span class="spacer"></span>
+    <button class="action" id="cancel" type="button"></button>
+    <button class="action primary" id="share" type="button" disabled></button>
+  </footer>
+</body>
+</html>
