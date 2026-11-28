@@ -25,6 +25,8 @@ const {
   siteOrigin,
   siteHost,
 } = require('./site-permissions');
+const { installScreenShare } = require('./screen-share');
+const { openScreenSharePicker, findScreenShareSource } = require('./screen-share-picker');
 const {
   ERROR_PAGE,
   classifyLoadFailure,
@@ -118,6 +120,15 @@ const SLEEP_PROBE_TIMEOUT_MS = 2000;
  * page en appel, même silencieuse, n'est jamais mise en veille. Oublié à la navigation suivante.
  */
 const mediaCapturingWebContents = new Set();
+
+/** `https://meet.google.com` → `meet.google.com` (affiché dans le sélecteur de partage d'écran). */
+function hostOfOrigin(origin) {
+  try {
+    return new URL(String(origin || '')).host;
+  } catch (_) {
+    return '';
+  }
+}
 const SEARCH_DESCRIPTION_TIMEOUT_MS = 5000;
 const FALLBACK_SEARCH_ENGINE = BUILTIN_ENGINES[0];
 
@@ -624,6 +635,19 @@ function createBrowserTabManager({
         ask: (request) => askSitePermission(request, { privateMode }),
         ensureSystemMediaAccess: (media) => ensureSystemMediaAccess(systemPreferences, media),
         onMediaGranted: (webContents) => {
+          if (webContents && !webContents.isDestroyed()) mediaCapturingWebContents.add(webContents.id);
+        },
+      });
+      // Partage d'écran (docs/screen-sharing.md) : sélecteur du système sur macOS 15+, sinon celui de Lasco.
+      installScreenShare(browserSession, {
+        pickSource: (request) => openScreenSharePicker({
+          site: hostOfOrigin(request.securityOrigin),
+          audioAvailable: process.platform === 'win32' && Boolean(request.audioRequested),
+          parentWindow: getMainWindow(),
+          locale: app.getLocale(),
+        }),
+        findSource: findScreenShareSource,
+        onCaptureStarted: (webContents) => {
           if (webContents && !webContents.isDestroyed()) mediaCapturingWebContents.add(webContents.id);
         },
       });

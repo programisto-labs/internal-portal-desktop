@@ -12,6 +12,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { displayCaptureAllowed } = require('./screen-share-rules');
 
 /** Accordées sans question, comme Chrome. */
 const ALWAYS_ALLOWED = new Set([
@@ -331,6 +332,16 @@ function createSitePermissionHandlers({ store, ask, ensureSystemMediaAccess = as
   }
 
   async function decide(webContents, permission, details) {
+    // Partage d'écran (Electron 45) : jamais retenu, le sélecteur de source demande à chaque fois
+    // (docs/screen-sharing.md) ; « Bloquer » pour le site ou par défaut refuse sans sélecteur.
+    if (permission === 'display-capture') {
+      const origin = topOriginOf(webContents, details && details.requestingUrl);
+      return displayCaptureAllowed({
+        origin,
+        stored: origin ? store.get(origin, 'display-capture') : null,
+        defaultDecision: store.getDefault ? store.getDefault('display-capture') : null,
+      });
+    }
     if (permission === 'media') {
       const permissions = mediaRequestPermissions(details);
       if (!permissions) return false;
@@ -350,7 +361,7 @@ function createSitePermissionHandlers({ store, ask, ensureSystemMediaAccess = as
     decide(webContents, permission, details).then(
       (granted) => {
         // Micro ou caméra accordés : la page est peut-être en appel, la mise en veille l'épargne.
-        if (granted && permission === 'media' && typeof onMediaGranted === 'function') {
+        if (granted && (permission === 'media' || permission === 'display-capture') && typeof onMediaGranted === 'function') {
           try {
             onMediaGranted(webContents);
           } catch (_) {
