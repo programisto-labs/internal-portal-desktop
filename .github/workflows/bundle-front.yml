@@ -1,0 +1,90 @@
+name: Embedded front (bundle)
+
+# Construit le front TanStack d'internal-portal servi par Desktop en app:// (resources/front)
+# et le publie en artefact « bundled-front ». Appelé par la release ; lançable à la main pour vérifier.
+# internal-portal est un dépôt interne : le jeton par défaut de ce dépôt public ne le lit pas,
+# d'où PORTAL_REPO_TOKEN (lecture seule du contenu d'internal-portal).
+on:
+  workflow_dispatch:
+    inputs:
+      portal_ref:
+        description: "internal-portal ref to build (default: main)"
+        required: false
+        type: string
+  workflow_call:
+    inputs:
+      desktop_ref:
+        description: "Desktop ref whose bundle script is used"
+        required: false
+        type: string
+      portal_ref:
+        description: "internal-portal ref to build"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  bundle:
+    name: Build the embedded front
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Check the portal token
+        env:
+          PORTAL_REPO_TOKEN: ${{ secrets.PORTAL_REPO_TOKEN }}
+        run: |
+          if [ -z "$PORTAL_REPO_TOKEN" ]; then
+            echo "::error::Missing repository secret PORTAL_REPO_TOKEN (read access to programisto-labs/internal-portal). Without it the release would ship without the embedded front."
+            exit 1
+          fi
+
+      - name: Checkout desktop
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.desktop_ref || github.ref }}
+          path: desktop
+
+      - name: Checkout internal-portal
+        uses: actions/checkout@v7
+        with:
+          repository: programisto-labs/internal-portal
+          ref: ${{ inputs.portal_ref || 'main' }}
+          token: ${{ secrets.PORTAL_REPO_TOKEN }}
+          path: portal
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: portal/.nvmrc
+          cache: npm
+          cache-dependency-path: portal/package-lock.json
+
+      - name: Install portal dependencies and build shared packages
+        working-directory: portal
+        env:
+          NPM_CONFIG_LEGACY_PEER_DEPS: "true"
+        run: |
+          npm ci --no-audit --no-fund
+          node scripts/ensure-workspace-packages.mjs agent-chat
+
+      - name: Build the front
+        env:
+          PORTAL_REF: ${{ inputs.portal_ref || 'main' }}
+        run: |
+          git -C portal branch --force "bundle/$PORTAL_REF" HEAD
+          node desktop/scripts/bundle-front.mjs --repo portal --ref "bundle/$PORTAL_REF" --out bundled-front
+
+      - name: Check the bundle
+        run: |
+          test -f bundled-front/_shell.html
+          node -e "const m=require('./bundled-front/front-manifest.json'); if(!m.sha||!Number.isInteger(m.compat)) process.exit(1); console.log('front', m.sha, 'compat', m.compat)"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bundled-front
+          path: bundled-front
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
