@@ -15,6 +15,11 @@ const { interpretCompatResponse, decideFront, compatUrl } = require('../src/bund
 const { rewriteExternalNavigation } = require('../src/bundled-front/navigation');
 const { createRequestHandler, safeFilePath } = require('../src/bundled-front/protocol');
 const { defaultApiBase, defaultPublicOrigin } = require('../src/bundled-front');
+const {
+  storageHostsFromConfig,
+  storageCorsPatch,
+  applyStorageCorsHeaders,
+} = require('../src/bundled-front/storage-cors');
 
 describe('bundled front routing', () => {
   it('proxies the same-origin API prefixes and leaves portal pages to the shell', () => {
@@ -212,6 +217,53 @@ describe('bundled front protocol', () => {
     assert.equal(editor.status, 200);
     assert.match(await editor.text(), /wordcraft/);
     assert.equal(seen, 'http://127.0.0.1:4200/artcraft/wordcraft/0.18.1/index.html?host=parent');
+  });
+});
+
+describe('storage host CORS allowlist', () => {
+  const bucketHost = 'files.example.s3.eu-west-3.amazonaws.com';
+  const allowlist = storageHostsFromConfig({
+    bucket: 'files.example',
+    region: 'eu-west-3',
+    apiBase: 'https://api.lascoapp.com',
+    hosts: 'api.lascoapp.com, evil.example',
+  });
+
+  it('allows only that bucket host and drops the API even if listed', () => {
+    assert.deepEqual(allowlist, ['evil.example', bucketHost]);
+    assert.equal(allowlist.includes('api.lascoapp.com'), false);
+    assert.equal(allowlist.includes('s3.eu-west-3.amazonaws.com'), false);
+  });
+
+  it('patches GET and PUT on the storage host and ignores everything else', () => {
+    const get = storageCorsPatch({ url: `https://${bucketHost}/key`, method: 'GET' }, { allowlist });
+    assert.deepEqual(get.headers['access-control-allow-origin'], ['app://app.lascoapp.com']);
+    assert.equal(get.statusLine, undefined);
+    assert.equal(get.headers['access-control-allow-credentials'], undefined);
+    const put = storageCorsPatch({ url: `https://${bucketHost}/key`, method: 'PUT' }, { allowlist });
+    assert.ok(put);
+    assert.equal(storageCorsPatch({ url: `https://${bucketHost}/key`, method: 'POST' }, { allowlist }), null);
+    assert.equal(storageCorsPatch({ url: 'https://api.lascoapp.com/users/me', method: 'GET' }, { allowlist }), null);
+    assert.equal(storageCorsPatch({ url: 'https://cdn.jsdelivr.net/x.js', method: 'GET' }, { allowlist }), null);
+  });
+
+  it('answers the PUT preflight without credentials', () => {
+    const preflight = storageCorsPatch({
+      url: `https://${bucketHost}/key`,
+      method: 'OPTIONS',
+      requestHeaders: { 'access-control-request-headers': 'content-type, authorization' },
+    }, { allowlist });
+    assert.equal(preflight.statusLine, 'HTTP/1.1 204 No Content');
+    assert.equal(preflight.headers['access-control-allow-methods'][0], 'GET, HEAD, PUT');
+    assert.equal(preflight.headers['access-control-allow-headers'][0], 'content-type');
+    const merged = applyStorageCorsHeaders({
+      'access-control-allow-credentials': ['true'],
+      'access-control-allow-origin': ['https://evil.example'],
+      etag: ['abc'],
+    }, preflight);
+    assert.deepEqual(merged.etag, ['abc']);
+    assert.equal(merged['access-control-allow-credentials'], undefined);
+    assert.deepEqual(merged['access-control-allow-origin'], ['app://app.lascoapp.com']);
   });
 });
 

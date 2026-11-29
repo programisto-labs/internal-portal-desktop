@@ -7,6 +7,12 @@ const { normalizeManifest, compatUrl, interpretCompatResponse, decideFront } = r
 const { createRequestHandler } = require('./protocol');
 const { rewriteExternalNavigation } = require('./navigation');
 const { SHELL_FILE } = require('./constants');
+const {
+  storageConfigFromEnv,
+  storageHostsFromConfig,
+  storageCorsPatch,
+  applyStorageCorsHeaders,
+} = require('./storage-cors');
 
 function registerPrivilegedScheme() {
   const { protocol } = require('electron');
@@ -134,12 +140,16 @@ function createRuntime(options) {
         fetchImpl,
       });
       electronSession.protocol.handle(APP_SCHEME, handler);
-      // Signed storage URLs are fetched directly from app:// (no Start file proxy).
-      // S3 does not list that origin, so the portal session adds it on the response.
+      const allowlist = storageHostsFromConfig({ ...storageConfigFromEnv(env), apiBase });
       electronSession.webRequest.onHeadersReceived({ urls: ['https://*/*', 'http://*/*'] }, (details, callback) => {
-        const headers = Object.assign({}, details.responseHeaders);
-        headers['access-control-allow-origin'] = [APP_ORIGIN];
-        callback({ responseHeaders: headers });
+        const patch = storageCorsPatch(details, { allowlist, appOrigin: APP_ORIGIN });
+        if (!patch) {
+          callback({});
+          return;
+        }
+        const response = { responseHeaders: applyStorageCorsHeaders(details.responseHeaders, patch) };
+        if (patch.statusLine) response.statusLine = patch.statusLine;
+        callback(response);
       });
     },
   };
