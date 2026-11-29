@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.14.1](https://github.com/programisto-labs/internal-portal-desktop/compare/v2.14.0...v2.14.1) (2026-11-29)
+
+
+### Corrections
+
+* **bundled-front:** login Microsoft, le proxy suit le 302 d'authorize ([#103](https://github.com/programisto-labs/internal-portal-desktop/issues/103)) ([f487b87](https://github.com/programisto-labs/internal-portal-desktop/commit/f487b879dfbf82f7a3c731c7ad2432b6c4d2fa4a))
+
 ## [2.14.0](https://github.com/programisto-labs/internal-portal-desktop/compare/v2.13.2...v2.14.0) (2026-11-29)
 
 
