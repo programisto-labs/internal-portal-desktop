@@ -175,6 +175,7 @@ async function proxyRequest(request, url, prefix, deps, publicOrigin) {
       redirect: 'manual',
     });
   } catch (error) {
+    console.error('[bundled-front] proxy', request.method, url.pathname, error && error.message ? error.message : error);
     return Response.json(
       { message: 'API injoignable' },
       { status: 502, headers: { 'cache-control': 'no-store' } },

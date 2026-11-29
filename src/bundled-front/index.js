@@ -82,6 +82,7 @@ async function readFileOrNull(file) {
  *   isDev: boolean,
  *   env: NodeJS.ProcessEnv,
  *   fetchImpl?: typeof fetch,
+ *   proxyFetchImpl?: typeof fetch,
  * }} options
  */
 function createRuntime(options) {
@@ -90,6 +91,10 @@ function createRuntime(options) {
   const apiBase = defaultApiBase(options.isDev, env);
   const publicOrigin = defaultPublicOrigin(options.isDev, env);
   const fetchImpl = options.fetchImpl || globalThis.fetch;
+  // The proxy needs `redirect: 'manual'` (OAuth authorize answers 302 to Microsoft).
+  // Electron's net.fetch rejects every redirect in that mode ("Redirect was cancelled"),
+  // so the proxy keeps Node's fetch, which returns the 302 as is.
+  const proxyFetchImpl = options.proxyFetchImpl || globalThis.fetch;
   const manifest = readManifestFile(root);
   const present = bundlePresent(root);
 
@@ -137,7 +142,7 @@ function createRuntime(options) {
         apiBase,
         publicOrigin,
         readFile: readFileOrNull,
-        fetchImpl,
+        fetchImpl: proxyFetchImpl,
       });
       electronSession.protocol.handle(APP_SCHEME, handler);
       const allowlist = storageHostsFromConfig({ ...storageConfigFromEnv(env), apiBase });
