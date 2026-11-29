@@ -9,3 +9,6 @@ scripts/*.dmg
 # Passkeys (docs/passkeys.md) : générés par scripts/prepare-passkeys-signing.js en release
 build/embedded.provisionprofile
 build/entitlements.mac.passkeys.plist
+# Client TanStack produit par scripts/bundle-front.mjs (embarqué au packaging, pas versionné)
+/resources/front/**
+!/resources/front/.gitkeep

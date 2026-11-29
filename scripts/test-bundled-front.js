@@ -1,0 +1,221 @@
+'use strict';
+
+const { describe, it } = require('node:test');
+const assert = require('node:assert/strict');
+const { APP_ORIGIN } = require('../src/bundled-front/constants');
+const { navigationRedirect } = require('../src/bundled-front/redirects');
+const {
+  matchProxy,
+  buildUpstreamUrl,
+  rewriteSetCookie,
+  rewriteAuthorizeUrl,
+  rewriteRequestBody,
+  rewriteLocation,
+} = require('../src/bundled-front/proxy');
+const { applyNonce, buildContentSecurityPolicy } = require('../src/bundled-front/csp');
+const { interpretCompatResponse, decideFront, compatUrl } = require('../src/bundled-front/compat');
+const { rewriteExternalNavigation } = require('../src/bundled-front/navigation');
+const { createRequestHandler, safeFilePath } = require('../src/bundled-front/protocol');
+const { defaultApiBase, defaultPublicOrigin } = require('../src/bundled-front');
+
+describe('bundled front routing', () => {
+  it('proxies the same-origin API prefixes and leaves portal pages to the shell', () => {
+    assert.deepEqual(matchProxy('/__proxy_api/users/login/local'), {
+      prefix: '/__proxy_api',
+      upstreamPath: '/users/login/local',
+    });
+    assert.equal(matchProxy('/__proxy_api').upstreamPath, '/');
+    assert.equal(matchProxy('/api/v1/quotes').upstreamPath, '/quotes');
+    assert.equal(matchProxy('/login'), null);
+    assert.equal(matchProxy('/__proxy_api_extra'), null);
+  });
+
+  it('builds the upstream URL on the configured API base', () => {
+    assert.equal(
+      buildUpstreamUrl('http://127.0.0.1:4100/', '/__proxy_api/users/me', '?x=1', '/__proxy_api'),
+      'http://127.0.0.1:4100/users/me?x=1',
+    );
+  });
+
+  it('rejects paths that escape the bundle directory', () => {
+    assert.equal(safeFilePath('/bundle', '/assets/app.js').endsWith('/bundle/assets/app.js'), true);
+    assert.equal(safeFilePath('/bundle', '/../etc/passwd'), null);
+    assert.equal(safeFilePath('/bundle', '/%2e%2e/secret'), null);
+  });
+
+  it('redirects legacy login entries the middleware used to own', () => {
+    assert.equal(navigationRedirect('/signup', ''), '/new');
+    assert.equal(navigationRedirect('/acme/choose-entity', ''), '/acme/dashboard');
+    assert.equal(navigationRedirect('/acme/login', ''), '/login?redirectUrl=%2Facme');
+    assert.equal(navigationRedirect('/acme/programisto/login', ''), '/acme?entitySlug=programisto');
+    assert.equal(navigationRedirect('/acme/dashboard', ''), null);
+  });
+});
+
+describe('bundled front proxy cookies and SSO', () => {
+  it('strips Domain so the cookie sticks to the app origin', () => {
+    assert.equal(
+      rewriteSetCookie('refreshToken=abc; Domain=localhost; Path=/__proxy_api; SameSite=Lax'),
+      'refreshToken=abc; Path=/__proxy_api; SameSite=Lax',
+    );
+  });
+
+  it('rewrites the authorize redirect and the exchange body to the registered origin', () => {
+    const appCallback = `${APP_ORIGIN}/auth/callback`;
+    const url = rewriteAuthorizeUrl(
+      `http://127.0.0.1:4100/workspace-public/workspace/acme/microsoft/authorize?redirectUrl=${encodeURIComponent(appCallback)}`,
+      'https://app.lascoapp.com',
+    );
+    assert.equal(new URL(url).searchParams.get('redirectUrl'), 'https://app.lascoapp.com/auth/callback');
+    const body = rewriteRequestBody(
+      Buffer.from(JSON.stringify({ code: 'c', redirectUri: appCallback })),
+      'application/json',
+      'http://localhost:3001',
+    );
+    assert.equal(JSON.parse(body.toString()).redirectUri, 'http://localhost:3001/auth/callback');
+    assert.equal(JSON.parse(body.toString()).code, 'c');
+  });
+
+  it('maps the OAuth return onto the bundled origin and leaves Microsoft alone', () => {
+    assert.equal(
+      rewriteExternalNavigation('https://app.lascoapp.com/auth/callback?code=1&state=s', 'https://app.lascoapp.com'),
+      `${APP_ORIGIN}/auth/callback?code=1&state=s`,
+    );
+    assert.equal(
+      rewriteExternalNavigation('https://login.microsoftonline.com/common/oauth2/v2.0/authorize', 'https://app.lascoapp.com'),
+      null,
+    );
+    assert.equal(
+      rewriteLocation('http://localhost:3001/login/azure-callback?code=9', 'http://localhost:3001'),
+      `${APP_ORIGIN}/login/azure-callback?code=9`,
+    );
+  });
+});
+
+describe('bundled front version gate', () => {
+  it('uses the bundle when the endpoint is missing or the API is down', () => {
+    assert.equal(interpretCompatResponse({ status: 404, body: null }).kind, 'absent');
+    assert.equal(interpretCompatResponse({ error: true }).kind, 'unreachable');
+    assert.deepEqual(
+      decideFront({ bundlePresent: true, manifestCompat: 1, compat: { kind: 'absent' } }),
+      { mode: 'bundled', reason: 'compat-absent' },
+    );
+    assert.equal(
+      decideFront({ bundlePresent: true, manifestCompat: 1, compat: { kind: 'unreachable' } }).mode,
+      'bundled',
+    );
+  });
+
+  it('falls back to the remote app when the bundle is missing or too old', () => {
+    assert.equal(decideFront({ bundlePresent: false, manifestCompat: 1, compat: { kind: 'absent' } }).reason, 'missing-bundle');
+    const decision = decideFront({
+      bundlePresent: true,
+      manifestCompat: 1,
+      compat: { kind: 'ok', minFrontCompat: 2, apiVersion: '9' },
+    });
+    assert.equal(decision.mode, 'remote');
+    assert.equal(decision.reason, 'incompatible');
+    assert.equal(compatUrl('http://127.0.0.1:4100/'), 'http://127.0.0.1:4100/desktop/client-compat');
+  });
+
+  it('keeps a compatible bundle', () => {
+    assert.equal(
+      decideFront({ bundlePresent: true, manifestCompat: 2, compat: { kind: 'ok', minFrontCompat: 2 } }).reason,
+      'compatible',
+    );
+  });
+});
+
+describe('bundled front protocol', () => {
+  const files = new Map([
+    ['/bundle/assets/app.js', Buffer.from('console.log(1)')],
+    ['/bundle/_shell.html', Buffer.from('<html><script nonce="baked">1</script></html>')],
+  ]);
+
+  function handler(fetchImpl) {
+    return createRequestHandler({
+      root: '/bundle',
+      apiBase: 'http://127.0.0.1:4100',
+      publicOrigin: 'http://localhost:3001',
+      readFile: async (file) => files.get(file) || null,
+      fetchImpl,
+      nonce: () => 'fresh-nonce',
+    });
+  }
+
+  it('serves the shell with a fresh CSP nonce and falls back for client routes', async () => {
+    const handle = handler(async () => { throw new Error('no api'); });
+    const shell = await handle(new Request(`${APP_ORIGIN}/`));
+    assert.equal(shell.status, 200);
+    const html = await shell.text();
+    assert.match(html, /nonce="fresh-nonce"/);
+    assert.doesNotMatch(html, /baked/);
+    const csp = shell.headers.get('content-security-policy');
+    assert.match(csp, /nonce-fresh-nonce/);
+    assert.match(csp, /script-src/);
+    assert.equal(buildContentSecurityPolicy('fresh-nonce').includes("'wasm-unsafe-eval'"), true);
+    const asset = await handle(new Request(`${APP_ORIGIN}/assets/app.js`));
+    assert.equal(asset.status, 200);
+    assert.match(asset.headers.get('content-type'), /javascript/);
+    const missing = await handle(new Request(`${APP_ORIGIN}/assets/missing.js`));
+    assert.equal(missing.status, 404);
+  });
+
+  it('proxies API calls and rewrites cookies and the OAuth redirect', async () => {
+    let seen;
+    const handle = handler(async (url, init) => {
+      seen = { url, init };
+      return new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: {
+          'content-type': 'application/json',
+          'content-encoding': 'gzip',
+          'set-cookie': 'accessToken=tok; Domain=localhost; Path=/; HttpOnly',
+        },
+      });
+    });
+    const response = await handle(new Request(`${APP_ORIGIN}/__proxy_api/users/login/local`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: 'refreshToken=r' },
+      body: JSON.stringify({ email: 'a@b.c', password: 'secret', redirectUri: `${APP_ORIGIN}/auth/callback` }),
+    }));
+    assert.equal(response.status, 200);
+    assert.equal(seen.init.headers.get('cookie'), 'refreshToken=r');
+    assert.equal(seen.init.headers.get('content-encoding'), null);
+    const sent = JSON.parse(Buffer.from(seen.init.body).toString());
+    assert.equal(sent.redirectUri, 'http://localhost:3001/auth/callback');
+    assert.equal(sent.password, 'secret');
+    assert.equal(response.headers.get('content-encoding'), null);
+    assert.match(response.headers.get('set-cookie'), /^accessToken=tok;/);
+    assert.doesNotMatch(response.headers.get('set-cookie'), /Domain=/i);
+  });
+
+  it('returns 502 when the API cannot be reached', async () => {
+    const handle = handler(async () => {
+      throw new Error('down');
+    });
+    const down = await handle(new Request(`${APP_ORIGIN}/__proxy_api/users/me`));
+    assert.equal(down.status, 502);
+  });
+
+  it('redirects a document navigation to the legacy login target', async () => {
+    const handle = handler(async () => new Response('no'));
+    const response = await handle(new Request(`${APP_ORIGIN}/signup?next=1`));
+    assert.equal(response.status, 302);
+    assert.equal(response.headers.get('location'), `${APP_ORIGIN}/new?next=1`);
+  });
+});
+
+describe('bundled front defaults', () => {
+  it('points dev at the local API and production at the public API', () => {
+    assert.equal(defaultApiBase(true, {}), 'http://127.0.0.1:4100');
+    assert.equal(defaultApiBase(false, {}), 'https://api.lascoapp.com');
+    assert.equal(defaultApiBase(true, { LASCO_API_BASE_URL: 'http://10.0.0.2:4100/' }), 'http://10.0.0.2:4100');
+    assert.equal(defaultPublicOrigin(true, {}), 'http://localhost:3001');
+    assert.equal(defaultPublicOrigin(false, {}), 'https://app.lascoapp.com');
+  });
+
+  it('replaces every nonce in the shell', () => {
+    assert.equal(applyNonce('<script nonce="a"></script><script nonce="a">', 'b'), '<script nonce="b"></script><script nonce="b">');
+  });
+});

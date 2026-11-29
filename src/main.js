@@ -1,4 +1,7 @@
-const { app, BrowserWindow, WebContentsView, clipboard, ipcMain, nativeImage, nativeTheme, dialog, shell, Menu, Notification, screen, Tray, globalShortcut, session, systemPreferences } = require('electron');
+const { app, BrowserWindow, WebContentsView, clipboard, ipcMain, nativeImage, nativeTheme, dialog, shell, Menu, Notification, screen, Tray, globalShortcut, session, systemPreferences, net } = require('electron');
+const bundledFront = require('./bundled-front');
+// app:// must be privileged before ready. The handler is installed once the bundle is accepted.
+bundledFront.registerPrivilegedScheme();
 const { installPortalMediaPermissions } = require('./media-permissions');
 const { configurePlatformPasskeys } = require('./passkeys');
 const fs = require('fs');
@@ -222,8 +225,12 @@ function installApplicationMenu() {
 }
 
 const isDev = process.env.NODE_ENV === 'development';
-const PORTAL_URL = isDev ? 'http://localhost:3001/' : 'https://app.lascoapp.com';
-const PORTAL_ORIGIN = new URL(PORTAL_URL).origin;
+const remotePortalUrl = process.env.LASCO_PORTAL_URL
+  || (isDev ? 'http://localhost:3001/' : 'https://app.lascoapp.com');
+let PORTAL_URL = remotePortalUrl;
+let PORTAL_ORIGIN = new URL(PORTAL_URL).origin;
+/** Set when the TanStack client is served from app://. Null means the remote web app. */
+let bundledRuntime = null;
 /**
  * internal-portal#2373: Desktop launched without AI agents (e.g. inside a VM).
  * Host operations are then never exposed: the VM must not become a path to the physical computer.
@@ -1078,7 +1085,39 @@ function setupAutoUpdater() {
   }, UPDATE_CHECK_INTERVAL_MS);
 }
 
+/**
+ * Prefer the bundled TanStack client. A missing or explicitly incompatible bundle
+ * keeps the remote portal (auto-update still replaces the whole app, front included).
+ */
+async function activateBundledFront() {
+  if (VM_MODE) return;
+  try {
+    const runtime = bundledFront.createRuntime({
+      isPackaged: app.isPackaged,
+      resourcesPath: process.resourcesPath,
+      projectRoot: path.join(__dirname, '..'),
+      isDev,
+      env: process.env,
+      fetchImpl: (url, init) => net.fetch(url, init),
+    });
+    const decision = await runtime.decide();
+    if (decision.mode !== 'bundled') {
+      console.log(`[bundled-front] remote portal (${decision.reason})`);
+      return;
+    }
+    runtime.install(session.fromPartition('persist:portal'));
+    bundledRuntime = runtime;
+    PORTAL_URL = `${bundledFront.APP_ORIGIN}/`;
+    PORTAL_ORIGIN = bundledFront.APP_ORIGIN;
+    console.log(`[bundled-front] sha=${runtime.manifest.sha} compat=${runtime.manifest.compat} api=${runtime.apiBase}`);
+  } catch (error) {
+    console.error('[bundled-front] disabled:', error && error.message ? error.message : error);
+  }
+}
+
 function checkPortalReachable() {
+  // The shell is on disk. An unreachable API must not replace it with the error page.
+  if (bundledRuntime) return Promise.resolve(true);
   return new Promise((resolve) => {
     const url = new URL(PORTAL_URL);
     const lib = url.protocol === 'https:' ? https : http;
@@ -2160,6 +2199,16 @@ function createWindow({
     if (parsed.protocol === 'file:' || parsed.protocol === 'about:') {
       return;
     }
+    // Microsoft returns to the https (or dev http) redirect that Azure already has.
+    // Load that callback on the bundled origin so the exchange stays in this window.
+    if (bundledRuntime) {
+      const local = bundledFront.rewriteExternalNavigation(url, bundledRuntime.publicOrigin);
+      if (local) {
+        event.preventDefault();
+        if (!win.isDestroyed()) loadMainPortalUrl(win, local);
+        return;
+      }
+    }
     // Keep portal + OAuth IdP + API authorize inside Electron (otherwise Microsoft
     // login opens in Chrome, callback never returns here, and /exchange hangs/401s).
     if (!shouldNavigateInApp(url)) {
@@ -2189,6 +2238,13 @@ function createWindow({
     if (VM_MODE) {
       openExternalAsBrowserTab(url, win);
       return { action: 'deny' };
+    }
+    if (bundledRuntime) {
+      const local = bundledFront.rewriteExternalNavigation(url, bundledRuntime.publicOrigin);
+      if (local) {
+        if (!win.isDestroyed()) loadMainPortalUrl(win, local);
+        return { action: 'deny' };
+      }
     }
     if (isPortalNavigationUrl(url)) {
       try {
@@ -4048,7 +4104,7 @@ if (!app.requestSingleInstanceLock()) {
     handleIncomingUrl(url);
   });
 
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
     app.setName('Lasco');
     // Sessions dont les pages sont à Lasco ; toute autre (onglets web, profils, privé) est « web ».
     ipcGate.trustSession(session.defaultSession);
@@ -4066,6 +4122,7 @@ if (!app.requestSingleInstanceLock()) {
       startVmMode();
       return;
     }
+    await activateBundledFront();
     registerLascoProtocolClient();
     installApplicationMenu();
 
