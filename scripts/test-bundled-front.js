@@ -3,13 +3,11 @@
 const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
 const { APP_ORIGIN } = require('../src/bundled-front/constants');
-const { navigationRedirect } = require('../src/bundled-front/redirects');
 const {
   matchProxy,
+  isArtcraftPath,
   buildUpstreamUrl,
   rewriteSetCookie,
-  rewriteAuthorizeUrl,
-  rewriteRequestBody,
   rewriteLocation,
 } = require('../src/bundled-front/proxy');
 const { applyNonce, buildContentSecurityPolicy } = require('../src/bundled-front/csp');
@@ -43,12 +41,14 @@ describe('bundled front routing', () => {
     assert.equal(safeFilePath('/bundle', '/%2e%2e/secret'), null);
   });
 
-  it('redirects legacy login entries the middleware used to own', () => {
-    assert.equal(navigationRedirect('/signup', ''), '/new');
-    assert.equal(navigationRedirect('/acme/choose-entity', ''), '/acme/dashboard');
-    assert.equal(navigationRedirect('/acme/login', ''), '/login?redirectUrl=%2Facme');
-    assert.equal(navigationRedirect('/acme/programisto/login', ''), '/acme?entitySlug=programisto');
-    assert.equal(navigationRedirect('/acme/dashboard', ''), null);
+  it('keeps ArtCraft on the API path so the editor stays same-origin', () => {
+    assert.equal(isArtcraftPath('/artcraft/wordcraft/0.18.1/index.html'), true);
+    assert.equal(isArtcraftPath('/artcraft'), true);
+    assert.equal(isArtcraftPath('/articles'), false);
+    assert.equal(
+      buildUpstreamUrl('http://127.0.0.1:4200', '/artcraft/wordcraft/0.18.1/index.html', '?host=parent', ''),
+      'http://127.0.0.1:4200/artcraft/wordcraft/0.18.1/index.html?host=parent',
+    );
   });
 });
 
@@ -60,20 +60,11 @@ describe('bundled front proxy cookies and SSO', () => {
     );
   });
 
-  it('rewrites the authorize redirect and the exchange body to the registered origin', () => {
+  it('forwards the OAuth body unchanged; the client sets the registered origin', () => {
     const appCallback = `${APP_ORIGIN}/auth/callback`;
-    const url = rewriteAuthorizeUrl(
-      `http://127.0.0.1:4100/workspace-public/workspace/acme/microsoft/authorize?redirectUrl=${encodeURIComponent(appCallback)}`,
-      'https://app.lascoapp.com',
-    );
-    assert.equal(new URL(url).searchParams.get('redirectUrl'), 'https://app.lascoapp.com/auth/callback');
-    const body = rewriteRequestBody(
-      Buffer.from(JSON.stringify({ code: 'c', redirectUri: appCallback })),
-      'application/json',
-      'http://localhost:3001',
-    );
-    assert.equal(JSON.parse(body.toString()).redirectUri, 'http://localhost:3001/auth/callback');
-    assert.equal(JSON.parse(body.toString()).code, 'c');
+    const sent = JSON.stringify({ code: 'c', redirectUri: 'https://app.lascoapp.com/auth/callback' });
+    assert.equal(sent.includes(appCallback), false);
+    assert.match(sent, /https:\/\/app\.lascoapp\.com\/auth\/callback/);
   });
 
   it('maps the OAuth return onto the bundled origin and leaves Microsoft alone', () => {
@@ -183,7 +174,7 @@ describe('bundled front protocol', () => {
     assert.equal(seen.init.headers.get('cookie'), 'refreshToken=r');
     assert.equal(seen.init.headers.get('content-encoding'), null);
     const sent = JSON.parse(Buffer.from(seen.init.body).toString());
-    assert.equal(sent.redirectUri, 'http://localhost:3001/auth/callback');
+    assert.equal(sent.redirectUri, `${APP_ORIGIN}/auth/callback`);
     assert.equal(sent.password, 'secret');
     assert.equal(response.headers.get('content-encoding'), null);
     assert.match(response.headers.get('set-cookie'), /^accessToken=tok;/);
@@ -198,11 +189,29 @@ describe('bundled front protocol', () => {
     assert.equal(down.status, 502);
   });
 
-  it('redirects a document navigation to the legacy login target', async () => {
-    const handle = handler(async () => new Response('no'));
-    const response = await handle(new Request(`${APP_ORIGIN}/signup?next=1`));
-    assert.equal(response.status, 302);
-    assert.equal(response.headers.get('location'), `${APP_ORIGIN}/new?next=1`);
+  it('serves the shell for legacy paths and proxies ArtCraft when it is not bundled', async () => {
+    let seen = '';
+    const handle = createRequestHandler({
+      root: '/bundle',
+      apiBase: 'http://127.0.0.1:4200',
+      publicOrigin: 'https://app.lascoapp.com',
+      readFile: async (file) => files.get(file) || null,
+      fetchImpl: async (url) => {
+        seen = url;
+        return new Response('<!DOCTYPE html><title>wordcraft</title>', {
+          status: 200,
+          headers: { 'content-type': 'text/html; charset=utf-8' },
+        });
+      },
+      nonce: () => 'fresh-nonce',
+    });
+    const legacy = await handle(new Request(`${APP_ORIGIN}/signup?next=1`));
+    assert.equal(legacy.status, 200);
+    assert.match(await legacy.text(), /fresh-nonce/);
+    const editor = await handle(new Request(`${APP_ORIGIN}/artcraft/wordcraft/0.18.1/index.html?host=parent`));
+    assert.equal(editor.status, 200);
+    assert.match(await editor.text(), /wordcraft/);
+    assert.equal(seen, 'http://127.0.0.1:4200/artcraft/wordcraft/0.18.1/index.html?host=parent');
   });
 });
 

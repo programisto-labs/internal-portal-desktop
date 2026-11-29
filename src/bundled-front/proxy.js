@@ -14,9 +14,6 @@ const HOP_BY_HOP = new Set([
   'content-length',
 ]);
 
-/** JSON bodies larger than this are forwarded unchanged (OAuth bodies are tiny). */
-const REWRITE_BODY_LIMIT = 64 * 1024;
-
 function stripPrefix(pathname, prefix) {
   if (pathname === prefix) return '/';
   if (pathname.startsWith(`${prefix}/`)) return pathname.slice(prefix.length) || '/';
@@ -30,6 +27,11 @@ function matchProxy(pathname) {
     if (rest) return { prefix, upstreamPath: rest };
   }
   return null;
+}
+
+/** Office engines are not in the client build. The API reads them from S3. */
+function isArtcraftPath(pathname) {
+  return pathname === '/artcraft' || pathname.startsWith('/artcraft/');
 }
 
 function buildUpstreamUrl(apiBase, pathname, search, prefix) {
@@ -61,49 +63,6 @@ function swapOrigin(value, fromOrigin, toOrigin) {
   return value;
 }
 
-/** Authorize URLs carry redirectUrl=app://… which the API rejects (https or dev http only). */
-function rewriteAuthorizeUrl(urlString, publicOrigin) {
-  let url;
-  try {
-    url = new URL(urlString);
-  } catch (_) {
-    return urlString;
-  }
-  let changed = false;
-  for (const key of ['redirectUrl', 'redirect_uri']) {
-    const current = url.searchParams.get(key);
-    const next = swapOrigin(current, APP_ORIGIN, publicOrigin);
-    if (next && next !== current) {
-      url.searchParams.set(key, next);
-      changed = true;
-    }
-  }
-  return changed ? url.toString() : urlString;
-}
-
-function rewriteJsonValue(value, publicOrigin) {
-  if (!value || typeof value !== 'object') return value;
-  if (Array.isArray(value)) return value.map((item) => rewriteJsonValue(item, publicOrigin));
-  const copy = { ...value };
-  for (const key of ['redirectUri', 'redirectUrl', 'redirect_uri']) {
-    if (typeof copy[key] === 'string') copy[key] = swapOrigin(copy[key], APP_ORIGIN, publicOrigin);
-  }
-  return copy;
-}
-
-function rewriteRequestBody(buffer, contentType, publicOrigin) {
-  if (!buffer || !buffer.length || buffer.length > REWRITE_BODY_LIMIT) return buffer;
-  const type = String(contentType || '').toLowerCase();
-  if (!type.includes('json')) return buffer;
-  try {
-    const parsed = JSON.parse(buffer.toString('utf8'));
-    const next = rewriteJsonValue(parsed, publicOrigin);
-    return Buffer.from(JSON.stringify(next));
-  } catch (_) {
-    return buffer;
-  }
-}
-
 /** Map a redirect back to the registered portal origin onto the bundled origin. */
 function rewriteLocation(location, publicOrigin) {
   if (!location || !publicOrigin) return location;
@@ -122,12 +81,10 @@ function listSetCookies(headers) {
 module.exports = {
   HOP_BY_HOP,
   matchProxy,
+  isArtcraftPath,
   buildUpstreamUrl,
   rewriteSetCookie,
-  rewriteAuthorizeUrl,
-  rewriteRequestBody,
   rewriteLocation,
-  rewriteJsonValue,
   swapOrigin,
   listSetCookies,
 };

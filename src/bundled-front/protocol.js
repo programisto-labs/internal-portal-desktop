@@ -1,15 +1,13 @@
 'use strict';
 
 const path = require('path');
-const { APP_HOST, APP_ORIGIN, SHELL_FILE } = require('./constants');
-const { navigationRedirect } = require('./redirects');
+const { APP_HOST, SHELL_FILE } = require('./constants');
 const {
   HOP_BY_HOP,
   matchProxy,
+  isArtcraftPath,
   buildUpstreamUrl,
   rewriteSetCookie,
-  rewriteAuthorizeUrl,
-  rewriteRequestBody,
   rewriteLocation,
   listSetCookies,
 } = require('./proxy');
@@ -119,19 +117,11 @@ function createRequestHandler(deps) {
       if (file) return fileResponse(filePath, file);
     }
 
+    // Engines are not in the bundle. Same path the Start server forwards to the API reader.
+    if (isArtcraftPath(url.pathname)) return proxyRequest(request, url, '', deps, publicOrigin);
+
     if (request.method !== 'GET' && request.method !== 'HEAD') {
       return new Response('Not found', { status: 404 });
-    }
-
-    const redirectPath = navigationRedirect(url.pathname, url.search);
-    if (redirectPath) {
-      return new Response(null, {
-        status: 302,
-        headers: {
-          location: `${APP_ORIGIN}${redirectPath}`,
-          'cache-control': 'no-store',
-        },
-      });
     }
 
     if (hasExtension(url.pathname)) return new Response('Not found', { status: 404 });
@@ -168,16 +158,13 @@ async function shellResponse(deps, nonceOf) {
 
 async function proxyRequest(request, url, prefix, deps, publicOrigin) {
   let target = buildUpstreamUrl(deps.apiBase, url.pathname, url.search, prefix);
-  target = rewriteAuthorizeUrl(target, publicOrigin);
   const headers = headerEntries(request.headers);
   headers.delete('origin');
   headers.delete('referer');
   let body;
   if (request.method !== 'GET' && request.method !== 'HEAD') {
     const raw = Buffer.from(await request.arrayBuffer());
-    const rewritten = rewriteRequestBody(raw, headers.get('content-type'), publicOrigin);
-    body = rewritten;
-    if (rewritten && rewritten.length !== raw.length) headers.delete('content-length');
+    body = raw;
   }
   let upstream;
   try {

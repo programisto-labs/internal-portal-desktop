@@ -91,6 +91,11 @@ try {
     SOURCE_COMMIT: sha,
     NEXT_PUBLIC_API_URL: '/__proxy_api',
     VITE_API_URL: '/__proxy_api',
+    NEXT_PUBLIC_OAUTH_REDIRECT_ORIGIN: arg('--oauth-origin', process.env.LASCO_OAUTH_REDIRECT_ORIGIN || 'https://app.lascoapp.com'),
+    VITE_OAUTH_REDIRECT_ORIGIN: arg('--oauth-origin', process.env.LASCO_OAUTH_REDIRECT_ORIGIN || 'https://app.lascoapp.com'),
+    NEXT_PUBLIC_API_ORIGIN: arg('--api-origin', process.env.LASCO_API_ORIGIN || 'https://api.lascoapp.com'),
+    VITE_API_ORIGIN: arg('--api-origin', process.env.LASCO_API_ORIGIN || 'https://api.lascoapp.com'),
+    ARTCRAFT_BUNDLE: 'false',
     NODE_ENV: 'production',
   };
   run('node', ['apps/frontend/scripts/write-version-json.mjs'], { cwd: worktree, env });
@@ -120,6 +125,9 @@ try {
     builtAt: typeof version.builtAt === 'string' ? version.builtAt : new Date().toISOString(),
     ref,
     apiBaseBuild: '/__proxy_api',
+    oauthRedirectOrigin: env.VITE_OAUTH_REDIRECT_ORIGIN,
+    apiOrigin: env.VITE_API_ORIGIN,
+    artcraftBundled: false,
   };
   fs.writeFileSync(path.join(outDir, 'front-manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
   fs.writeFileSync(path.join(outDir, '.gitkeep'), '');

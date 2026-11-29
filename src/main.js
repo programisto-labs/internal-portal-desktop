@@ -1109,7 +1109,7 @@ async function activateBundledFront() {
     bundledRuntime = runtime;
     PORTAL_URL = `${bundledFront.APP_ORIGIN}/`;
     PORTAL_ORIGIN = bundledFront.APP_ORIGIN;
-    console.log(`[bundled-front] sha=${runtime.manifest.sha} compat=${runtime.manifest.compat} api=${runtime.apiBase}`);
+    console.log(`[bundled-front] ${decision.reason} sha=${runtime.manifest.sha} compat=${runtime.manifest.compat} api=${runtime.apiBase}`);
   } catch (error) {
     console.error('[bundled-front] disabled:', error && error.message ? error.message : error);
   }

@@ -134,6 +134,13 @@ function createRuntime(options) {
         fetchImpl,
       });
       electronSession.protocol.handle(APP_SCHEME, handler);
+      // Signed storage URLs are fetched directly from app:// (no Start file proxy).
+      // S3 does not list that origin, so the portal session adds it on the response.
+      electronSession.webRequest.onHeadersReceived({ urls: ['https://*/*', 'http://*/*'] }, (details, callback) => {
+        const headers = Object.assign({}, details.responseHeaders);
+        headers['access-control-allow-origin'] = [APP_ORIGIN];
+        callback({ responseHeaders: headers });
+      });
     },
   };
 }
