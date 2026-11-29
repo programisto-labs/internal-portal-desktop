@@ -1,5 +1,14 @@
 # Changelog
 
+## [2.14.0](https://github.com/programisto-labs/internal-portal-desktop/compare/v2.13.2...v2.14.0) (2026-11-29)
+
+
+### Nouveautés
+
+* **browser:** partage d'écran dans les onglets web (Meet, Teams…) ([#100](https://github.com/programisto-labs/internal-portal-desktop/issues/100)) ([7d7ea58](https://github.com/programisto-labs/internal-portal-desktop/commit/7d7ea58eac4a6e1f30dc4a2bc3aa6139b27dc3d3))
+* **desktop:** front TanStack embarqué, servi en local via app:// ([#102](https://github.com/programisto-labs/internal-portal-desktop/issues/102)) ([226f5f1](https://github.com/programisto-labs/internal-portal-desktop/commit/226f5f16f52d01615b8f6d1f7ad02cbd3a7cf20d))
+* **passkeys:** passkeys natives de macOS pour la connexion à Lasco ([#99](https://github.com/programisto-labs/internal-portal-desktop/issues/99)) ([56382cc](https://github.com/programisto-labs/internal-portal-desktop/commit/56382cc95f8f0d9803699ab8f4b72b71565c501d))
+
 ## [2.13.2](https://github.com/programisto-labs/internal-portal-desktop/compare/v2.13.1...v2.13.2) (2026-11-28)
 
 
