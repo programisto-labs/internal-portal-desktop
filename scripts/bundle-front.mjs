@@ -2,7 +2,7 @@
 /**
  * Build the TanStack client and copy it into resources/front.
  *
- *   node scripts/bundle-front.mjs --repo /path/to/internal-portal --ref feat/migration-tanstack
+ *   node scripts/bundle-front.mjs --repo /path/to/internal-portal --ref main
  *
  * The source checkout is not switched or edited. The build runs in a detached
  * worktree next to that repo, never under .claude/wt-*.
@@ -45,7 +45,7 @@ function fail(message) {
 const repoArg = arg('--repo');
 if (!repoArg) fail('pass --repo pointing at the internal-portal checkout');
 const repo = path.resolve(repoArg);
-const ref = arg('--ref', 'feat/migration-tanstack');
+const ref = arg('--ref', 'main');
 const outDir = path.resolve(arg('--out', path.join(desktopRoot, 'resources', 'front')));
 if (!fs.existsSync(path.join(repo, '.git'))) {
   fail('pass --repo pointing at the internal-portal checkout');
@@ -140,7 +140,10 @@ cleanup();
 
 function cloneDir(from, to) {
   fs.mkdirSync(path.dirname(to), { recursive: true });
-  const cloned = spawnSync('cp', ['-cR', from, to], { stdio: 'inherit' });
+  // macOS: APFS clone (cheap). Linux (CI): real copy, reflinked when the filesystem can. A symlinked
+  // node_modules would resolve the workspace packages from the source checkout instead.
+  const args = process.platform === 'darwin' ? ['-cR', from, to] : ['-a', '--reflink=auto', from, to];
+  const cloned = spawnSync('cp', args, { stdio: 'inherit' });
   if (cloned.status === 0) return;
   fs.symlinkSync(from, to, 'dir');
 }

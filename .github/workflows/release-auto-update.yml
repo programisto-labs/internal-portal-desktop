@@ -12,6 +12,10 @@ on:
         description: "Tag to build and publish (e.g. v2.11.0)"
         required: true
         type: string
+      portal_ref:
+        description: "internal-portal ref whose front is embedded (default: main)"
+        required: false
+        type: string
   workflow_call:
     inputs:
       tag:
@@ -26,8 +30,18 @@ env:
   RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
 
 jobs:
+  # Front TanStack embarqué (resources/front, servi en app://), construit une fois depuis internal-portal.
+  bundle-front:
+    name: Build the embedded front
+    uses: ./.github/workflows/bundle-front.yml
+    with:
+      desktop_ref: ${{ inputs.tag || github.ref_name }}
+      portal_ref: ${{ inputs.portal_ref || 'main' }}
+    secrets: inherit
+
   publish-macos:
     name: Publish macOS artifacts
+    needs: bundle-front
     runs-on: macos-latest
     steps:
       - name: Checkout
@@ -50,6 +64,16 @@ jobs:
         with:
           node-version: 20
           cache: npm
+
+      - name: Download the embedded front
+        uses: actions/download-artifact@v4
+        with:
+          name: bundled-front
+          path: resources/front
+
+      - name: Check the embedded front
+        shell: bash
+        run: test -f resources/front/_shell.html && test -f resources/front/front-manifest.json
 
       - name: Install dependencies
         run: npm ci
@@ -151,6 +175,7 @@ jobs:
 
   publish-windows:
     name: Publish Windows artifacts
+    needs: bundle-front
     runs-on: windows-latest
     steps:
       - name: Checkout
@@ -174,6 +199,16 @@ jobs:
           node-version: 20
           cache: npm
 
+      - name: Download the embedded front
+        uses: actions/download-artifact@v4
+        with:
+          name: bundled-front
+          path: resources/front
+
+      - name: Check the embedded front
+        shell: bash
+        run: test -f resources/front/_shell.html && test -f resources/front/front-manifest.json
+
       - name: Install dependencies
         run: npm ci
 
@@ -186,6 +221,7 @@ jobs:
   # docs/vm-mode.md). L'empreinte SHA-256 du .deb est publiée à côté : l'image la vérifie (LASCO_DESKTOP_DEB_SHA256).
   publish-linux:
     name: Publish Linux artifacts
+    needs: bundle-front
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -208,6 +244,16 @@ jobs:
         with:
           node-version: 20
           cache: npm
+
+      - name: Download the embedded front
+        uses: actions/download-artifact@v4
+        with:
+          name: bundled-front
+          path: resources/front
+
+      - name: Check the embedded front
+        shell: bash
+        run: test -f resources/front/_shell.html && test -f resources/front/front-manifest.json
 
       - name: Install dependencies
         run: npm ci
