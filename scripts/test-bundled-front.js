@@ -14,7 +14,7 @@ const { applyNonce, buildContentSecurityPolicy } = require('../src/bundled-front
 const { interpretCompatResponse, decideFront, compatUrl } = require('../src/bundled-front/compat');
 const { rewriteExternalNavigation } = require('../src/bundled-front/navigation');
 const { createRequestHandler, safeFilePath } = require('../src/bundled-front/protocol');
-const { defaultApiBase, defaultPublicOrigin } = require('../src/bundled-front');
+const { defaultApiBase, defaultPublicOrigin, createRuntime } = require('../src/bundled-front');
 const {
   storageHostsFromConfig,
   storageCorsPatch,
@@ -192,6 +192,34 @@ describe('bundled front protocol', () => {
     });
     const down = await handle(new Request(`${APP_ORIGIN}/__proxy_api/users/me`));
     assert.equal(down.status, 502);
+  });
+
+  it('proxies the OAuth authorize 302 with the proxy fetch, not net.fetch', async () => {
+    let handle;
+    const fakeSession = {
+      protocol: { handle: (_scheme, fn) => { handle = fn; } },
+      webRequest: { onHeadersReceived: () => {} },
+    };
+    const runtime = createRuntime({
+      isPackaged: false,
+      resourcesPath: '/none',
+      projectRoot: '/none',
+      isDev: false,
+      env: {},
+      // Electron net.fetch: every redirect in manual mode rejects.
+      fetchImpl: async (_url, init) => {
+        if (init && init.redirect === 'manual') throw new Error('Redirect was cancelled');
+        return new Response('{}', { status: 200 });
+      },
+      proxyFetchImpl: async () => new Response(null, {
+        status: 302,
+        headers: { location: 'https://login.microsoftonline.com/common/oauth2/v2.0/authorize?x=1' },
+      }),
+    });
+    runtime.install(fakeSession);
+    const response = await handle(new Request(`${APP_ORIGIN}/__proxy_api/workspace-public/workspace/acme/microsoft/authorize`));
+    assert.equal(response.status, 302);
+    assert.match(response.headers.get('location'), /^https:\/\/login\.microsoftonline\.com\//);
   });
 
   it('serves the shell for legacy paths and proxies ArtCraft when it is not bundled', async () => {
