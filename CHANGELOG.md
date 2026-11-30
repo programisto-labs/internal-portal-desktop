@@ -1,5 +1,14 @@
 # Changelog
 
+## [2.14.2](https://github.com/programisto-labs/internal-portal-desktop/compare/v2.14.1...v2.14.2) (2026-11-30)
+
+
+### Corrections
+
+* **bundled-front:** Lasco Code et flags de build du portail dans le front embarqué ([#107](https://github.com/programisto-labs/internal-portal-desktop/issues/107)) ([8b9f98e](https://github.com/programisto-labs/internal-portal-desktop/commit/8b9f98e8f6dc57b808ecb525b03d878bd8183ac0))
+* **bundled-front:** origine app:// lue correctement par le process principal ([#105](https://github.com/programisto-labs/internal-portal-desktop/issues/105)) ([0a0fcad](https://github.com/programisto-labs/internal-portal-desktop/commit/0a0fcadb71238929bcd2d2d2c6e3ecbe1b58756b))
+* **deps:** Bump adm-zip from 0.5.16 to 0.6.1 ([#106](https://github.com/programisto-labs/internal-portal-desktop/issues/106)) ([7a9a3fd](https://github.com/programisto-labs/internal-portal-desktop/commit/7a9a3fd827105e414388fd3478807b5b72fa8934))
+
 ## [2.14.1](https://github.com/programisto-labs/internal-portal-desktop/compare/v2.14.0...v2.14.1) (2026-11-29)
 
 

@@ -1,6 +1,6 @@
 {
   "name": "lasco-desktop",
-  "version": "2.14.1",
+  "version": "2.14.2",
   "description": "Lasco — desktop app for the Lasco web platform (my.programisto.fr)",
   "main": "src/main.js",
   "private": true,
@@ -164,7 +164,7 @@
     "@ghostery/adblocker": "2.20.3",
     "@ghostery/adblocker-electron": "2.20.3",
     "@ghostery/adblocker-electron-preload": "2.20.3",
-    "adm-zip": "0.6.1",
+    "adm-zip": "0.5.16",
     "electron-chrome-extensions": "4.10.0",
     "electron-chrome-web-store": "0.13.0",
     "electron-updater": "^6.8.11",
