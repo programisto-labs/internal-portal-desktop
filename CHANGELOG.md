@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.15.1](https://github.com/programisto-labs/internal-portal-desktop/compare/v2.15.0...v2.15.1) (2026-11-30)
+
+
+### Corrections
+
+* **browser:** hide swipe arrows when the gesture ends ([#113](https://github.com/programisto-labs/internal-portal-desktop/issues/113)) ([3bcca07](https://github.com/programisto-labs/internal-portal-desktop/commit/3bcca07c032a9f1bd95b2a07e1fec1e61b4a80a6))
+
 ## [2.15.0](https://github.com/programisto-labs/internal-portal-desktop/compare/v2.14.3...v2.15.0) (2026-11-30)
 
 
