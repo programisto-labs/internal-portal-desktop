@@ -131,6 +131,8 @@ const browserTabsBridge = {
   historyList: (payload) => invokeBrowserTab('browser-history-list', payload),
   historyRemove: (payload) => invokeBrowserTab('browser-history-remove', payload),
   historyClear: () => invokeBrowserTab('browser-history-clear'),
+  /** Réglages > Importer depuis un autre navigateur : ouvre l'assistant dans le portail. */
+  onOpenBrowserImport: (callback) => subscribe('browser-import-open', callback),
   // Search engine of the address bar and site search shortcuts (docs/search-engines.md).
   searchEngines: {
     get: () => invokeBrowserTab('browser-search-engines-get'),

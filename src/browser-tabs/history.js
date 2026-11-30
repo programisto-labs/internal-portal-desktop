@@ -11,6 +11,15 @@ const DEFAULT_LIST_LIMIT = 100;
 const MAX_LIST_LIMIT = 500;
 const SAVE_DELAY_MS = 1000;
 const MAX_TITLE_LENGTH = 300;
+const MAX_FAVICON_LENGTH = 2048;
+
+/** Favicon http(s) only. Data URLs and other schemes stay out of the history file. */
+function storedFavicon(value) {
+  if (typeof value !== 'string') return null;
+  const icon = value.trim();
+  if (!icon || icon.length > MAX_FAVICON_LENGTH || !/^https?:\/\//i.test(icon)) return null;
+  return icon;
+}
 
 /** Strip scheme and leading www. so "https://www.a.com/x" matches "a.com/x". */
 function normalizeForMatch(url) {
@@ -77,11 +86,13 @@ function createHistoryStore({
       for (const item of Array.isArray(list) ? list : []) {
         const key = item && historyKey(item.url);
         if (!key) continue;
+        const favicon = storedFavicon(item.favicon);
         entries.set(key, {
           url: key,
           title: String(item.title || '').slice(0, MAX_TITLE_LENGTH),
           visitCount: Math.max(1, Number(item.visitCount) || 1),
           lastVisit: Number(item.lastVisit) || 0,
+          ...(favicon ? { favicon } : {}),
         });
       }
     } catch (_) {
@@ -141,6 +152,18 @@ function createHistoryStore({
       entries.set(key, { url: key, title: cleanTitle, visitCount: 1, lastVisit: now() });
       prune();
     }
+    scheduleSave();
+    return true;
+  }
+
+  /** Keep the page favicon once Chromium reports it (after the visit, usually). */
+  function rememberFavicon(urlString, favicon) {
+    load();
+    const key = historyKey(urlString);
+    const existing = key && entries.get(key);
+    const icon = storedFavicon(favicon);
+    if (!existing || !icon || existing.favicon === icon) return false;
+    existing.favicon = icon;
     scheduleSave();
     return true;
   }
@@ -232,7 +255,7 @@ function createHistoryStore({
     flush();
   }
 
-  return { recordVisit, updateTitle, importEntries, suggest, list, remove, clear, flush };
+  return { recordVisit, rememberFavicon, updateTitle, importEntries, suggest, list, remove, clear, flush };
 }
 
 module.exports = { createHistoryStore, historyKey, normalizeForMatch, MAX_ENTRIES };

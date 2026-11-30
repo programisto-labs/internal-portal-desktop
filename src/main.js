@@ -3387,6 +3387,16 @@ function registerWindowIPC() {
     return true;
   });
   // macOS 13+: the login item may wait for approval in Réglages Système > Général > Ouverture.
+  // Réglages > Général > Importer depuis un autre navigateur : l'assistant vit dans le portail.
+  ipcMain.handle('settings-modal-open-browser-import', (event) => {
+    if (!fromSettings(event)) return { ok: false, error: 'forbidden' };
+    const win = mainPortalWindow();
+    if (!win || win.isDestroyed()) return { ok: false, error: 'no-window' };
+    win.webContents.send('browser-import-open');
+    closeSettings();
+    if (!win.isDestroyed()) win.focus();
+    return { ok: true };
+  });
   ipcMain.handle('settings-modal-open-login-items', (event) => {
     if (!fromSettings(event) || process.platform !== 'darwin') return false;
     void shell.openExternal('x-apple.systempreferences:com.apple.LoginItems-Settings.extension');
