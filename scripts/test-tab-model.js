@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { createTabModel, diffStrips, sanitizeTabRecord, MAX_TABS_PER_STRIP } = require('../src/tab-model');
+const { createTabModel, diffStrips, sanitizeTabRecord, isLascoAiPortalPath, MAX_TABS_PER_STRIP } = require('../src/tab-model');
 const { createTabSessionStore } = require('../src/tab-session-store');
 
 const tab = (id, extra = {}) => ({ id, kind: 'internal', href: `/clad/${id}`, title: id, lastUsedAt: 1, ...extra });
@@ -27,6 +27,86 @@ describe('tab model records', () => {
       pinned: false,
       groupId: null,
     });
+  });
+
+  it('never keeps a Lasco AI tab (column, old home, old chat)', () => {
+    for (const href of [
+      '/clad/ai',
+      '/clad/ai/agents/a1/c/c1',
+      '/clad/ai/agents/a1/settings',
+      '/dashboard',
+      '/clad/dashboard',
+      '/clad/programisto/dashboard',
+      '/',
+      '/clad/assistant',
+      '/clad/programisto/ai-agents/a1/conversations',
+    ]) {
+      assert.equal(isLascoAiPortalPath(href), true, href);
+      assert.equal(sanitizeTabRecord(tab('ai', { href, title: 'Lasco AI' })), null, href);
+    }
+    for (const href of ['/clad/ai/vault', '/clad/ai/integrations', '/clad/ai/library/new', '/clad/dashboard/planning', '/clad/calendar']) {
+      assert.equal(isLascoAiPortalPath(href), false, href);
+      assert.equal(sanitizeTabRecord(tab('keep', { href })).href, href);
+    }
+    assert.ok(sanitizeTabRecord(tab('web', { kind: 'external', href: 'https://example.com/ai' })));
+  });
+
+  it('drops saved Lasco AI tabs when a session is restored', () => {
+    const model = createTabModel();
+    model.commit('main', {
+      scope: '/clad',
+      tabs: [
+        tab('ai', { href: '/clad/ai/agents', title: 'Lasco AI' }),
+        tab('home', { href: '/clad/dashboard', title: 'Lasco AI' }),
+        tab('cal', { href: '/clad/calendar', title: 'Calendrier' }),
+      ],
+      activeId: 'home',
+      locationHref: '/clad/ai/agents',
+    });
+    const committed = model.readStrip('main', '/clad');
+    assert.deepEqual(committed.tabs.map((item) => item.id), ['cal']);
+    assert.equal(committed.activeId, 'cal');
+    assert.equal(committed.locationHref, null);
+
+    // Session écrite par une ancienne version, relue telle quelle.
+    const restored = createTabModel();
+    restored.load({
+      version: 1,
+      windows: [
+        {
+          key: 'main',
+          role: 'main',
+          strips: {
+            '/clad': {
+              tabs: [
+                { id: 'ai', kind: 'internal', href: '/clad/ai/agents', title: 'Lasco AI', lastUsedAt: 1 },
+                { id: 'home', kind: 'internal', href: '/clad/dashboard', title: 'Lasco AI', lastUsedAt: 2 },
+                { id: 'cal', kind: 'internal', href: '/clad/calendar', title: 'Calendrier', lastUsedAt: 3 },
+              ],
+              activeId: 'home',
+              locationHref: '/clad/dashboard',
+            },
+          },
+        },
+        {
+          key: 'w-only',
+          role: 'detached',
+          lastScope: '/clad',
+          strips: {
+            '/clad': {
+              tabs: [{ id: 'ai', kind: 'internal', href: '/clad/dashboard', title: 'Lasco AI', lastUsedAt: 1 }],
+              activeId: 'ai',
+              locationHref: '/clad/ai',
+            },
+          },
+        },
+      ],
+    });
+    assert.deepEqual(restored.readStrip('main', '/clad').tabs.map((item) => item.id), ['cal']);
+    assert.equal(restored.readStrip('main', '/clad').activeId, 'cal');
+    assert.equal(restored.readStrip('main', '/clad').locationHref, null);
+    assert.deepEqual(restored.readStrip('w-only', '/clad').tabs, []);
+    assert.equal(restored.windowsToRestore().some((win) => win.startHref && isLascoAiPortalPath(win.startHref)), false);
   });
 
   it('carries pinned and group for later features', () => {

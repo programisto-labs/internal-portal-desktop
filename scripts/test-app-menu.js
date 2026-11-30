@@ -51,6 +51,13 @@ describe('application menu « Fenêtre »', () => {
     for (const item of others) assert.equal(item.registerAccelerator, false, item.label);
   });
 
+  it('the AI chat item toggles the column and does not open a tab', () => {
+    const sent = [];
+    const items = windowMenu(normalizeAppMenuState({ canCreateTab: true, assistantEnabled: true }), sent);
+    byLabel(items, 'Afficher le chat IA').click();
+    assert.deepEqual(sent, ['toggle-assistant']);
+  });
+
   it('relays only known commands', () => {
     const sent = [];
     const items = windowMenu(normalizeAppMenuState({ canCreateTab: true, assistantEnabled: true }), sent);
