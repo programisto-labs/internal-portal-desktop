@@ -23,6 +23,8 @@ const HISTORY_HINT_CHANNEL = 'lasco-nav:hint';
 const OVERSCROLL_THRESHOLD_PX = 90;
 /** Fin de geste si plus aucun `wheel` (le `gestureScrollEnd` peut manquer). */
 const OVERSCROLL_END_MS = 80;
+/** La flèche d'un `swipe` natif ne reste affichée que le temps de ce flash. */
+const HISTORY_HINT_MS = 280;
 const WHEEL_NOISE_PX = 4;
 const WHEEL_CLAMP_PX = 400;
 
@@ -273,8 +275,10 @@ const createOverscrollTracker = ${createOverscrollTracker.toString()};
 const CHANNEL = ${JSON.stringify(HISTORY_WHEEL_CHANNEL)};
 const HINT = ${JSON.stringify(HISTORY_HINT_CHANNEL)};
 const END_MS = ${OVERSCROLL_END_MS};
+const HINT_MS = ${HISTORY_HINT_MS};
 
 let hintShadow = null;
+let hintHold = null;
 function hintNodes() {
   if (hintShadow) return hintShadow;
   const parent = document.documentElement || document.body;
@@ -301,22 +305,32 @@ function hintNodes() {
   return hintShadow;
 }
 
+function setArrow(node, visible, progress) {
+  if (!node) return;
+  if (!visible) {
+    node.classList.remove('on');
+    // L'opacité inline écrase la règle CSS opacity:0. Sans ce reset, la pastille reste.
+    if (node.style) node.style.opacity = '';
+    return;
+  }
+  node.classList.add('on');
+  if (node.style) node.style.opacity = String(0.35 + 0.65 * (Number(progress) || 0));
+}
+
 function showHint(action, progress) {
   const shadow = hintNodes();
   if (!shadow) return;
-  const back = shadow.querySelector('.back');
-  const forward = shadow.querySelector('.forward');
-  const on = action === 'back' ? back : forward;
-  const off = action === 'back' ? forward : back;
-  if (off) off.classList.remove('on');
-  if (!on) return;
-  on.classList.add('on');
-  on.style.opacity = String(0.35 + 0.65 * (Number(progress) || 0));
+  setArrow(shadow.querySelector('.back'), action === 'back', progress);
+  setArrow(shadow.querySelector('.forward'), action === 'forward', progress);
 }
 
 function hideHint() {
+  if (hintHold) {
+    clearTimeout(hintHold);
+    hintHold = null;
+  }
   if (!hintShadow) return;
-  for (const node of hintShadow.querySelectorAll('.arrow')) node.classList.remove('on');
+  for (const node of hintShadow.querySelectorAll('.arrow')) setArrow(node, false);
 }
 
 if (window.top === window) {
@@ -325,13 +339,27 @@ if (window.top === window) {
   const send = (payload) => {
     try { ipcRenderer.send(CHANNEL, payload); } catch (_) {}
   };
+  const dismissHint = () => hideHint();
+  window.addEventListener('blur', dismissHint);
+  window.addEventListener('pagehide', dismissHint);
+  window.addEventListener('popstate', dismissHint);
+  const hintRoot = document.documentElement;
+  if (hintRoot && typeof hintRoot.addEventListener === 'function') {
+    hintRoot.addEventListener('mouseleave', dismissHint);
+  }
   window.addEventListener('wheel', (event) => {
     const sample = describeHorizontalWheel(event);
     if (!sample) return;
     tracker.wheel(sample);
     const preview = tracker.preview();
-    if (preview) showHint(preview.action, preview.progress);
-    else hideHint();
+    if (preview) {
+      // Un flash de swipe encore en attente ne doit pas effacer la pastille de ce geste.
+      if (hintHold) {
+        clearTimeout(hintHold);
+        hintHold = null;
+      }
+      showHint(preview.action, preview.progress);
+    } else hideHint();
     send({ phase: 'sample', deltaX: sample.deltaX, deltaY: sample.deltaY, atStart: sample.atStart, atEnd: sample.atEnd });
     if (endTimer) clearTimeout(endTimer);
     endTimer = setTimeout(() => {
@@ -342,9 +370,16 @@ if (window.top === window) {
     }, END_MS);
   }, { capture: true, passive: true });
   ipcRenderer.on(HINT, (_event, payload) => {
-    if (!payload || (payload.action !== 'back' && payload.action !== 'forward')) return;
+    if (!payload || (payload.action !== 'back' && payload.action !== 'forward')) {
+      hideHint();
+      return;
+    }
     showHint(payload.action, 1);
-    setTimeout(hideHint, 280);
+    if (hintHold) clearTimeout(hintHold);
+    hintHold = setTimeout(() => {
+      hintHold = null;
+      hideHint();
+    }, HINT_MS);
   });
 }
 `;
@@ -375,6 +410,7 @@ module.exports = {
   HISTORY_HINT_CHANNEL,
   OVERSCROLL_THRESHOLD_PX,
   OVERSCROLL_END_MS,
+  HISTORY_HINT_MS,
   actionFromSwipe,
   actionFromAppCommand,
   elementConsumesHorizontal,
