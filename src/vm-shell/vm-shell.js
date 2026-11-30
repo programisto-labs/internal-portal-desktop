@@ -511,7 +511,7 @@
       void openTab(homeUrl).then(() => focusAddress());
     } else if (action === 'new-private-window') {
       if (isPrivate) void desktop.privateWindow.openWindow();
-    } else if (action === 'focus-address') focusAddress();
+    } else if (action === 'focus-address' || action === 'command-palette') focusAddress();
     else if (action === 'find') openFind();
     else if (action === 'find-next') findStep(true);
     else if (action === 'find-previous') findStep(false);
@@ -1008,6 +1008,7 @@
     } else if (mod && event.shiftKey && key === 'n') runShortcut('new-private-window');
     else if (mod && key === 't') runShortcut('new-tab');
     else if (mod && key === 'l') runShortcut('focus-address');
+    else if (mod && !event.shiftKey && !event.altKey && key === 'k') runShortcut('command-palette');
     else if (mod && key === 'w') runShortcut('close-tab');
     else if (mod && key === 'f') openFind();
     else if (mod && key === 'r' && activeId) void bt.reload({ tabId: activeId });

@@ -15,6 +15,7 @@ const {
   sharedAdblock,
   BROWSER_PARTITION,
   sharedExternalAppPermissions,
+  HISTORY_WHEEL_CHANNEL,
 } = require('./browser-tabs/manager');
 const { captureFilename, captureVisible } = require('./browser-tabs/page-capture');
 const { pdfFilename } = require('./browser-tabs/page-pdf');
@@ -55,6 +56,13 @@ const { createSafeBrowsingService } = require('./safe-browsing/service');
 const { resolveEndpoint, createSafeBrowsingTransport, createFileStorage } = require('./safe-browsing/transport');
 const { assessDownloadDanger } = require('./safe-browsing/downloads');
 const { PASSWORD_PAGE_CHANNELS } = require('./browser-tabs/passwords');
+const {
+  actionFromSwipe,
+  actionFromAppCommand,
+  portalHistoryKeyEvents,
+  createGestureCooldown,
+} = require('./browser-tabs/history-gesture');
+const { commandPaletteMessage, commandPaletteShellKind } = require('./browser-tabs/shell-shortcuts');
 const { FORM_AUTOFILL_PAGE_CHANNELS } = require('./browser-tabs/form-autofill');
 const { createVaultAuth } = require('./vault-auth');
 const {
@@ -148,7 +156,7 @@ const { WEB_PAGE_CHANNELS: ADBLOCK_PAGE_CHANNELS } = require('./browser-tabs/adb
  */
 const ipcGate = createIpcGate({
   isTrustedFrameUrl: (url) => isPortalNavigationUrl(url),
-  webChannels: [...PASSWORD_PAGE_CHANNELS, ...FORM_AUTOFILL_PAGE_CHANNELS, ...ADBLOCK_PAGE_CHANNELS],
+  webChannels: [...PASSWORD_PAGE_CHANNELS, ...FORM_AUTOFILL_PAGE_CHANNELS, ...ADBLOCK_PAGE_CHANNELS, HISTORY_WHEEL_CHANNEL],
 });
 ipcGate.install(ipcMain);
 // Aucune page n'embarque de <webview> (balise désactivée partout) : refusé aussi si une page l'active.
@@ -1502,6 +1510,8 @@ function tabManagerFor(win) {
       // Incrustation automatique (docs/picture-in-picture.md). Coupée en mode VM.
       getPictureInPictureAuto: () => !VM_MODE && getSettings().pictureInPictureAuto !== false,
       extensions: VM_MODE ? null : getExtensionsWiring().managerHooks(win),
+      onCommandPalette: (target) => openShellCommandPalette(target || win),
+      isPortalDocument: isPortalNavigationUrl,
     });
   }
   return entry.tabManager;
@@ -1627,8 +1637,11 @@ function openPrivateWindow(sourceWindow) {
     httpsFirst: createHttpsFirst({ isEnabled: () => getSettings().httpsFirstEnabled !== false }),
     isPortalUrl: isPortalNavigationUrl,
     onPortalUrl: openPortalUrlFromPrivateWindow,
+    onCommandPalette: (target) => openShellCommandPalette(target || win),
+    isPortalDocument: isPortalNavigationUrl,
   });
   privateWindows.set(winId, { win, partition, tabManager });
+  installWindowHistoryGestures(win);
   // La coquille ne navigue jamais : les pages s'ouvrent dans ses onglets web.
   win.webContents.on('will-navigate', (event, url) => {
     event.preventDefault();
@@ -1960,6 +1973,70 @@ function registerLascoProtocolClient() {
   }
 }
 
+/** ⌘K / Ctrl+K : la coquille ouvre sa palette et prend le clavier (la page web ne la voit pas). */
+function openShellCommandPalette(win) {
+  if (!win || win.isDestroyed()) return;
+  try {
+    win.webContents.focus();
+  } catch (_) {
+    return;
+  }
+  const message = commandPaletteMessage(commandPaletteShellKind({
+    privateWindow: Boolean(privateWindowEntry(win)),
+    vmMode: VM_MODE,
+  }));
+  win.webContents.send(message.channel, message.payload);
+}
+
+const portalGestureCooldowns = new WeakMap();
+
+/** Alt+Flèche : historique d'un onglet du portail (la page mappe déjà ce raccourci). */
+function relayPortalHistory(win, action) {
+  if (!win || win.isDestroyed()) return;
+  for (const input of portalHistoryKeyEvents(action)) {
+    try {
+      win.webContents.sendInputEvent(input);
+    } catch (_) {
+      return;
+    }
+  }
+}
+
+/**
+ * Geste retour / avancer. Onglet web affiché : son historique, seulement s'il peut reculer
+ * ou avancer. Sinon (onglet du portail) : la page du portail.
+ */
+function dispatchHistoryGesture(win, action) {
+  if (!action || !win || win.isDestroyed()) return;
+  const privateEntry = privateWindowEntry(win);
+  const portalEntry = portalWindowEntry(win);
+  const manager = (privateEntry || portalEntry) && (privateEntry || portalEntry).tabManager;
+  if (manager && typeof manager.performHistoryGesture === 'function') {
+    const result = manager.performHistoryGesture(action);
+    if (result && result.shown) return;
+  }
+  if (privateWindowEntry(win) || VM_MODE) return;
+  let cooldown = portalGestureCooldowns.get(win);
+  if (!cooldown) {
+    cooldown = createGestureCooldown(500);
+    portalGestureCooldowns.set(win, cooldown);
+  }
+  if (!cooldown.take()) return;
+  relayPortalHistory(win, action);
+}
+
+function installWindowHistoryGestures(win) {
+  win.on('swipe', (_event, direction) => {
+    dispatchHistoryGesture(win, actionFromSwipe(direction));
+  });
+  win.on('app-command', (event, command) => {
+    const action = actionFromAppCommand(command);
+    if (!action) return;
+    if (event && typeof event.preventDefault === 'function') event.preventDefault();
+    dispatchHistoryGesture(win, action);
+  });
+}
+
 /** Work area of the primary display (the dock excluded when it reserves space), for the VM window. */
 function vmWindowBounds() {
   try {
@@ -2090,6 +2167,7 @@ function createWindow({
   const winId = win.id;
   // `spare`: hidden, pre-loaded detached window (never a drop target nor the next main window).
   portalWindows.set(winId, { win, role, windowKey: tabWindowKey, tabManager: null, browserContext: null, spare: Boolean(spareHref) });
+  installWindowHistoryGestures(win);
   // Saved with the tab model, to reopen a detached window where it was (also at quit: saveTabWindowBounds).
   for (const name of ['moved', 'resized', 'show']) {
     win.on(name, () => saveTabWindowBounds(portalWindows.get(winId)));
@@ -3864,6 +3942,16 @@ function registerWindowIPC() {
     return vaultAuth.reset();
   });
 
+  // Défilement horizontal des onglets web (preload du geste). L'expéditeur est la vue :
+  // seul le gestionnaire qui possède l'onglet navigue, et seulement si l'historique le permet.
+  ipcMain.on(HISTORY_WHEEL_CHANNEL, (event, payload) => {
+    for (const entry of portalWindows.values()) {
+      if (entry.tabManager && entry.tabManager.handleHistoryWheel(event, payload)) return;
+    }
+    for (const entry of privateWindows.values()) {
+      if (entry.tabManager && entry.tabManager.handleHistoryWheel(event, payload)) return;
+    }
+  });
   // Messages of the password runtime of the web pages (password-preload.js). The sender is a
   // web view: it is routed to the tab manager that owns it, never to a portal handler.
   for (const channel of [...PASSWORD_PAGE_CHANNELS, ...FORM_AUTOFILL_PAGE_CHANNELS]) {
