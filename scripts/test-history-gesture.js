@@ -3,6 +3,8 @@ const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const {
   OVERSCROLL_THRESHOLD_PX,
+  OVERSCROLL_END_MS,
+  HISTORY_HINT_MS,
   actionFromSwipe,
   actionFromAppCommand,
   describeHorizontalWheel,
@@ -168,4 +170,194 @@ test('preload reports wheel facts and a gesture end, without deciding navigation
   assert.equal(sent.at(-1).phase, 'end');
   // Le preload envoie les faits ; il ne contient pas l'ordre de navigation.
   assert.equal(sent.some((payload) => payload.action), false);
+});
+
+/**
+ * Pastilles de la page : l'opacité inline gagne sur la classe. Visible seulement
+ * tant que le geste est en cours.
+ */
+function arrowShown(node) {
+  const inline = node && node.style ? node.style.opacity : '';
+  if (inline !== '' && inline != null) return Number(inline) > 0;
+  return Boolean(node && node.classList && node.classList.contains('on'));
+}
+
+function loadHintPreload() {
+  const sent = [];
+  const hints = [];
+  const listeners = new Map();
+  const arrows = {
+    back: { style: { opacity: '' }, classes: new Set(['arrow', 'back']) },
+    forward: { style: { opacity: '' }, classes: new Set(['arrow', 'forward']) },
+  };
+  for (const node of Object.values(arrows)) {
+    node.classList = {
+      add: (name) => { node.classes.add(name); },
+      remove: (name) => { node.classes.delete(name); },
+      contains: (name) => node.classes.has(name),
+    };
+  }
+  const shadow = {
+    innerHTML: '',
+    querySelector(sel) {
+      if (sel === '.back') return arrows.back;
+      if (sel === '.forward') return arrows.forward;
+      return null;
+    },
+    querySelectorAll(sel) {
+      if (sel === '.arrow') return [arrows.back, arrows.forward];
+      return [];
+    },
+  };
+  const add = (type, fn) => {
+    const list = listeners.get(type) || [];
+    list.push(fn);
+    listeners.set(type, list);
+  };
+  const fire = (type, event) => {
+    for (const fn of listeners.get(type) || []) fn(event);
+  };
+  let now = 0;
+  let nextId = 1;
+  const timers = new Map();
+  const clock = {
+    setTimeout(fn, ms) {
+      const id = nextId;
+      nextId += 1;
+      timers.set(id, { fn, at: now + Number(ms || 0) });
+      return id;
+    },
+    clearTimeout(id) { timers.delete(id); },
+    advance(ms) {
+      now += ms;
+      const due = [...timers.entries()]
+        .filter(([, timer]) => timer.at <= now)
+        .sort((a, b) => a[1].at - b[1].at || a[0] - b[0]);
+      for (const [id, timer] of due) {
+        if (!timers.has(id)) continue;
+        timers.delete(id);
+        timer.fn();
+      }
+    },
+  };
+  const target = box({ scrollLeft: 0, scrollWidth: 100, clientWidth: 100, overflowX: 'visible' });
+  const sandbox = {
+    require: (name) => {
+      if (name !== 'electron') throw new Error(name);
+      return {
+        ipcRenderer: {
+          send(_channel, payload) { sent.push(payload); },
+          on(channel, fn) { hints.push({ channel, fn }); },
+        },
+      };
+    },
+    window: {
+      top: null,
+      addEventListener: add,
+    },
+    document: {
+      documentElement: { appendChild() {}, addEventListener: add },
+      body: null,
+      scrollingElement: null,
+      createElement() {
+        return {
+          id: '',
+          setAttribute() {},
+          attachShadow() { return shadow; },
+        };
+      },
+    },
+    getComputedStyle: (el) => el.style,
+    setTimeout: clock.setTimeout,
+    clearTimeout: clock.clearTimeout,
+  };
+  sandbox.window.top = sandbox.window;
+  vm.runInNewContext(buildHistoryGesturePreloadSource(), sandbox, { filename: 'history-gesture-preload.js' });
+  const wheel = (deltaX, deltaY = 1) => fire('wheel', {
+    deltaX,
+    deltaY,
+    deltaMode: 0,
+    target,
+    composedPath: () => [target],
+  });
+  return { arrows, sent, hints, fire, wheel, clock };
+}
+
+test('history arrows show during overscroll and hide when the gesture ends', () => {
+  const shown = loadHintPreload();
+  shown.wheel(-50);
+  assert.equal(arrowShown(shown.arrows.back), true);
+  assert.equal(arrowShown(shown.arrows.forward), false);
+
+  // Geste annulé : le défilement devient vertical, la pastille part tout de suite.
+  const cancelled = loadHintPreload();
+  cancelled.wheel(-50);
+  assert.equal(arrowShown(cancelled.arrows.back), true);
+  cancelled.wheel(-10, 200);
+  assert.equal(arrowShown(cancelled.arrows.back), false);
+  assert.equal(arrowShown(cancelled.arrows.forward), false);
+
+  // Silence des wheel : fin de geste, qu'on navigue ou non.
+  const ended = loadHintPreload();
+  ended.wheel(-50);
+  ended.wheel(-50);
+  assert.equal(arrowShown(ended.arrows.back), true);
+  ended.clock.advance(OVERSCROLL_END_MS - 1);
+  assert.equal(arrowShown(ended.arrows.back), true);
+  ended.clock.advance(1);
+  assert.equal(arrowShown(ended.arrows.back), false);
+  assert.equal(arrowShown(ended.arrows.forward), false);
+  assert.equal(ended.sent.at(-1).phase, 'end');
+  ended.clock.advance(HISTORY_HINT_MS);
+  assert.equal(arrowShown(ended.arrows.back), false);
+
+  // Sous le seuil : annulé, mais la pastille avait été montrée.
+  const short = loadHintPreload();
+  short.wheel(-50);
+  assert.equal(arrowShown(short.arrows.back), true);
+  short.clock.advance(OVERSCROLL_END_MS);
+  assert.equal(arrowShown(short.arrows.back), false);
+  assert.equal(short.sent.at(-1).phase, 'end');
+});
+
+test('history arrows hide on navigation, mouse leave, window blur, and after the swipe flash', () => {
+  const navigated = loadHintPreload();
+  navigated.wheel(-60);
+  assert.equal(arrowShown(navigated.arrows.back), true);
+  navigated.fire('pagehide', {});
+  assert.equal(arrowShown(navigated.arrows.back), false);
+  navigated.clock.advance(OVERSCROLL_END_MS + HISTORY_HINT_MS);
+  assert.equal(arrowShown(navigated.arrows.back), false);
+
+  const sameDocument = loadHintPreload();
+  sameDocument.wheel(-60);
+  sameDocument.fire('popstate', {});
+  assert.equal(arrowShown(sameDocument.arrows.back), false);
+
+  const left = loadHintPreload();
+  left.wheel(-60);
+  left.fire('mouseleave', {});
+  assert.equal(arrowShown(left.arrows.back), false);
+
+  const blurred = loadHintPreload();
+  blurred.wheel(-60);
+  blurred.fire('blur', {});
+  assert.equal(arrowShown(blurred.arrows.back), false);
+
+  const flash = loadHintPreload();
+  assert.equal(flash.hints.length, 1);
+  flash.hints[0].fn({}, { action: 'back' });
+  assert.equal(arrowShown(flash.arrows.back), true);
+  flash.clock.advance(HISTORY_HINT_MS - 1);
+  assert.equal(arrowShown(flash.arrows.back), true);
+  flash.clock.advance(1);
+  assert.equal(arrowShown(flash.arrows.back), false);
+
+  const flashThenLeave = loadHintPreload();
+  flashThenLeave.hints[0].fn({}, { action: 'forward' });
+  assert.equal(arrowShown(flashThenLeave.arrows.forward), true);
+  flashThenLeave.fire('pagehide', {});
+  assert.equal(arrowShown(flashThenLeave.arrows.forward), false);
+  flashThenLeave.clock.advance(HISTORY_HINT_MS);
+  assert.equal(arrowShown(flashThenLeave.arrows.forward), false);
 });
