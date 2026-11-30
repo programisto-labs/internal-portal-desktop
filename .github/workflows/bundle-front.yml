@@ -72,6 +72,15 @@ jobs:
       - name: Build the front
         env:
           PORTAL_REF: ${{ inputs.portal_ref || 'main' }}
+          # Build-time flags of the portal, as in its web image. Empty = flag unset
+          # (Lasco Code defaults to on in bundle-front.mjs).
+          LASCO_FRONT_CODE_WORKSPACE_ENABLED: ${{ vars.LASCO_FRONT_CODE_WORKSPACE_ENABLED }}
+          LASCO_FRONT_PERSISTED_QUERY_CACHE_ENABLED: ${{ vars.LASCO_FRONT_PERSISTED_QUERY_CACHE_ENABLED }}
+          LASCO_FRONT_SENTRY_DSN: ${{ vars.LASCO_FRONT_SENTRY_DSN }}
+          LASCO_FRONT_SENTRY_ENVIRONMENT: ${{ vars.LASCO_FRONT_SENTRY_ENVIRONMENT }}
+          LASCO_FRONT_SENTRY_TRACES_SAMPLE_RATE: ${{ vars.LASCO_FRONT_SENTRY_TRACES_SAMPLE_RATE }}
+          LASCO_FRONT_POSTHOG_KEY: ${{ vars.LASCO_FRONT_POSTHOG_KEY }}
+          LASCO_FRONT_POSTHOG_HOST: ${{ vars.LASCO_FRONT_POSTHOG_HOST }}
         run: |
           git -C portal branch --force "bundle/$PORTAL_REF" HEAD
           node desktop/scripts/bundle-front.mjs --repo portal --ref "bundle/$PORTAL_REF" --out bundled-front

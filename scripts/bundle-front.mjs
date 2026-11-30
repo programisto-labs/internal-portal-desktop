@@ -9,6 +9,12 @@
  *
  * The client is built with NEXT_PUBLIC_API_URL=/__proxy_api so fetches stay on
  * the app:// origin and Electron proxies them. SOURCE_COMMIT stamps version.json.
+ *
+ * The portal's build-time flags (NEXT_PUBLIC_*) are inlined into the bundle, as
+ * in the web image (docker/Dockerfile of internal-portal). Lasco Code is on by
+ * default: Desktop is where its native bridge lives. The service worker is
+ * always off (never in Desktop). Other flags pass through when set:
+ * LASCO_FRONT_<NAME> or NEXT_PUBLIC_<NAME> in the environment.
  */
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -36,6 +42,22 @@ function run(cmd, args, options) {
     throw new Error(`${cmd} ${args.join(' ')} exited ${result.status}`);
   }
 }
+
+/** Both prefixes inline to the same value in the portal's vite config; VITE_* wins. */
+function publicFlag(name, fallback) {
+  const value = process.env[`LASCO_FRONT_${name}`] || process.env[`NEXT_PUBLIC_${name}`] || fallback;
+  return value ? { [`NEXT_PUBLIC_${name}`]: value, [`VITE_${name}`]: value } : {};
+}
+
+/** Build-time flags of the web image that the embedded front must carry too. */
+const PASSTHROUGH_FLAGS = [
+  'PERSISTED_QUERY_CACHE_ENABLED',
+  'SENTRY_DSN',
+  'SENTRY_ENVIRONMENT',
+  'SENTRY_TRACES_SAMPLE_RATE',
+  'POSTHOG_KEY',
+  'POSTHOG_HOST',
+];
 
 function fail(message) {
   console.error(`[bundle-front] ${message}`);
@@ -95,6 +117,10 @@ try {
     VITE_OAUTH_REDIRECT_ORIGIN: arg('--oauth-origin', process.env.LASCO_OAUTH_REDIRECT_ORIGIN || 'https://app.lascoapp.com'),
     NEXT_PUBLIC_API_ORIGIN: arg('--api-origin', process.env.LASCO_API_ORIGIN || 'https://api.lascoapp.com'),
     VITE_API_ORIGIN: arg('--api-origin', process.env.LASCO_API_ORIGIN || 'https://api.lascoapp.com'),
+    ...publicFlag('CODE_WORKSPACE_ENABLED', 'true'),
+    NEXT_PUBLIC_SERVICE_WORKER_ENABLED: 'false',
+    VITE_SERVICE_WORKER_ENABLED: 'false',
+    ...Object.assign({}, ...PASSTHROUGH_FLAGS.map((name) => publicFlag(name))),
     ARTCRAFT_BUNDLE: 'false',
     NODE_ENV: 'production',
   };
@@ -128,6 +154,7 @@ try {
     oauthRedirectOrigin: env.VITE_OAUTH_REDIRECT_ORIGIN,
     apiOrigin: env.VITE_API_ORIGIN,
     artcraftBundled: false,
+    codeWorkspaceEnabled: env.VITE_CODE_WORKSPACE_ENABLED === 'true',
   };
   fs.writeFileSync(path.join(outDir, 'front-manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
   fs.writeFileSync(path.join(outDir, '.gitkeep'), '');
