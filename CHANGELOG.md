@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.15.2](https://github.com/programisto-labs/internal-portal-desktop/compare/v2.15.1...v2.15.2) (2026-11-30)
+
+
+### Corrections
+
+* open the ad blocker settings panel and keep history favicons ([#116](https://github.com/programisto-labs/internal-portal-desktop/issues/116)) ([5a4b676](https://github.com/programisto-labs/internal-portal-desktop/commit/5a4b67614f29ef4bd8363a771ec0891fba2677f3))
+* **tabs:** drop saved Lasco AI tabs on restore ([#117](https://github.com/programisto-labs/internal-portal-desktop/issues/117)) ([52ab2d8](https://github.com/programisto-labs/internal-portal-desktop/commit/52ab2d80fc8d78cad3e729aefd18b07578128b13))
+
 ## [2.15.1](https://github.com/programisto-labs/internal-portal-desktop/compare/v2.15.0...v2.15.1) (2026-11-30)
 
 
