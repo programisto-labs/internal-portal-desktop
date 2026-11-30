@@ -1370,6 +1370,7 @@ function createBrowserTabManager({
       const entry = tabs.get(tabId);
       if (!entry) return;
       entry.favicon = Array.isArray(favicons) && favicons[0] ? favicons[0] : null;
+      historyStore.rememberFavicon(wc.getURL(), entry.favicon);
       pushState(tabId);
     });
     wc.on('did-start-loading', () => pushState(tabId));
@@ -1395,11 +1396,17 @@ function createBrowserTabManager({
       applySiteZoom(wc, url);
       mediaCapturingWebContents.delete(webContentsId);
       historyStore.recordVisit(url, wc.getTitle());
+      const visited = tabs.get(tabId);
+      if (visited && visited.favicon) historyStore.rememberFavicon(url, visited.favicon);
       pushState(tabId);
     });
     wc.on('did-navigate-in-page', (_event, url, isMainFrame) => {
       if (isMainFrame && handleSafeBrowsingGesture(tabId, url)) return;
-      if (isMainFrame) historyStore.recordVisit(url, wc.getTitle());
+      if (isMainFrame) {
+        historyStore.recordVisit(url, wc.getTitle());
+        const visited = tabs.get(tabId);
+        if (visited && visited.favicon) historyStore.rememberFavicon(url, visited.favicon);
+      }
       pushState(tabId);
     });
     wc.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {

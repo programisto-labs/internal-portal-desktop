@@ -8,7 +8,7 @@ const { ipcRenderer } = require('electron');
 const params = new URLSearchParams(globalThis.location ? globalThis.location.search : '');
 const STANDALONE = params.get('standalone') === '1';
 const AGENTS = params.get('agents') !== '0';
-const SECTIONS = ['general', 'search', 'downloads', 'memory', 'drive', 'sites', 'computer', 'permissions', 'journal', 'updates'];
+const SECTIONS = ['general', 'search', 'downloads', 'memory', 'drive', 'sites', 'adblock', 'computer', 'permissions', 'journal', 'updates'];
 const TITLES = {
   general: 'Général',
   search: 'Moteur de recherche',
@@ -16,6 +16,7 @@ const TITLES = {
   memory: 'Économiseur de mémoire',
   drive: 'My Drive',
   sites: 'Autorisations des sites',
+  adblock: 'Bloqueur de pubs',
   computer: 'Cet ordinateur',
   permissions: 'Autorisations',
   journal: 'Journal',
@@ -781,6 +782,7 @@ window.addEventListener('DOMContentLoaded', () => {
     };
   }
   bindSwitch('openLinksInApp', 'settings-modal-set-open-links');
+  $('browserImport').onclick = () => ipcRenderer.invoke('settings-modal-open-browser-import');
   $('defaultBrowserSet').onclick = async () => {
     // macOS asks for confirmation; its answer is only known once the window regains focus.
     await ipcRenderer.invoke('settings-modal-set-default-browser');
