@@ -8,10 +8,12 @@ const path = require('path');
 const { FiltersEngine, Request } = require('@ghostery/adblocker');
 const {
   DAY_MS,
+  WEB_PAGE_CHANNELS,
   createAdblockSettingsStore,
   createAdblockEngineLoader,
   createAdblockRequestFilter,
   createCosmeticHandlers,
+  createAdblockService,
   adblockActiveFor,
 } = require('../src/browser-tabs/adblock');
 
@@ -170,6 +172,54 @@ describe('adblock cosmetic handlers', () => {
     assert.equal(await handlers.isMutationObserverEnabled({ sender: sender('https://example.com/') }), false);
     assert.equal(await handlers.isMutationObserverEnabled({ sender: sender('https://other.fr/') }), true);
   });
+
+  it('uses the same IPC handlers for each installed browser session', async (t) => {
+    const userDataDir = tmpDir();
+    t.after(() => fs.rmSync(userDataDir, { recursive: true, force: true }));
+    const handlers = new Map();
+    const service = createAdblockService({
+      userDataDir,
+      electron: {
+        ipcMain: {
+          handle(channel, handler) {
+            assert.equal(handlers.has(channel), false, `duplicate handler for ${channel}`);
+            handlers.set(channel, handler);
+          },
+        },
+      },
+    });
+    const engine = {
+      config: { enableMutationObserver: true },
+      onInjectCosmeticFilters: async (event) => event.sender.id,
+    };
+    // Use a local engine so the test stays independent of downloads.
+    service.loader.getEngine = () => engine;
+    service.loader.start = async () => {};
+    const makeSession = () => ({
+      webRequest: { onBeforeRequest() {} },
+      registerPreloadScript: t.mock.fn(),
+    });
+    const first = makeSession();
+    const second = makeSession();
+    assert.equal(service.install(first), true);
+    assert.equal(service.install(second), true);
+    assert.equal(service.install(first), false);
+    assert.equal(first.registerPreloadScript.mock.callCount(), 1);
+    assert.equal(second.registerPreloadScript.mock.callCount(), 1);
+
+    const [inject, mutationObserver] = WEB_PAGE_CHANNELS.map((channel) => handlers.get(channel));
+    const url = 'https://www.leboncoin.fr/';
+    service.trackTab(7, () => {});
+    service.trackTab(8, () => {});
+    const firstTab = { sender: { ...sender(url, 7), session: first } };
+    const secondTab = { sender: { ...sender(url, 8), session: second } };
+    assert.equal(await inject(firstTab, url), 7);
+    assert.equal(await inject(secondTab, url), 8);
+    assert.equal(await mutationObserver(secondTab), true);
+    assert.equal(await inject({ sender: { ...sender(url, 8), session: makeSession() } }, url), undefined);
+    service.untrackTab(8);
+    assert.equal(await mutationObserver(secondTab), false);
+  });
 });
 
 describe('adblock engine loader', () => {
@@ -231,6 +281,23 @@ describe('adblock engine loader', () => {
     failing.clock.t += 60 * 60 * 1000;
     await failing.loader.maybeRefresh();
     assert.equal(attempts, 2);
+  });
+
+  it('refreshes a recent cache compiled with the old lists and uses it while waiting', async () => {
+    const dir = tmpDir();
+    const engineBytes = FiltersEngine.parse(FILTERS).serialize();
+    fs.writeFileSync(path.join(dir, 'engine.bin'), engineBytes);
+    fs.writeFileSync(path.join(dir, 'engine.json'), JSON.stringify({ version: 'v1', fetchedAt: 1000 }));
+    const { loader } = makeLoader({
+      dir,
+      at: 1001,
+      compile: async () => {
+        assert.ok(loader.getEngine(), 'previous rules are available during the refresh');
+        return engineBytes;
+      },
+    });
+    await loader.start();
+    assert.equal(loader.getFetchedAt(), 1001);
   });
 
   it('ignores a cache built by another engine version', async () => {

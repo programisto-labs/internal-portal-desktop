@@ -3,8 +3,8 @@
 /**
  * Bloqueur de pubs et de traqueurs des onglets web (docs/adblock.md).
  *
- * Moteur Ghostery (`@ghostery/adblocker`), listes EasyList + EasyPrivacy (et les listes uBlock
- * associées), filtres réseau et cosmétiques. Le moteur est téléchargé et compilé dans un worker
+ * Moteur Ghostery (`@ghostery/adblocker`), listes EasyList, EasyPrivacy, uBlock et Liste FR,
+ * filtres réseau et cosmétiques. Le moteur est téléchargé et compilé dans un worker
  * (`adblock-worker.js`), gardé sur le disque (userData/adblock) et rafraîchi au plus une fois par
  * jour : le démarrage ne l'attend jamais. Appliqué à la seule session des onglets web
  * (`persist:browser-tabs`), jamais à `persist:portal` ni aux pages de Lasco.
@@ -26,6 +26,7 @@ const CHECK_INTERVAL_MS = 60 * 60 * 1000;
 
 const ENGINE_FILE = 'engine.bin';
 const META_FILE = 'engine.json';
+const FILTER_LIST_REVISION = 1;
 
 /** Version du moteur : un cache compilé par une autre version est rejeté. */
 function engineVersion() {
@@ -147,6 +148,7 @@ function createAdblockEngineLoader({
 } = {}) {
   let engine = null;
   let fetchedAt = 0;
+  let listRevision;
   let lastAttemptAt = 0;
   let refreshing = null;
   let started = null;
@@ -173,6 +175,7 @@ function createAdblockEngineLoader({
       const bytes = await fsImpl.readFile(enginePath());
       setEngine(deserialize(new Uint8Array(bytes)));
       fetchedAt = Number(meta.fetchedAt) || 0;
+      listRevision = meta.listRevision;
       return true;
     } catch (_) {
       return false;
@@ -185,7 +188,7 @@ function createAdblockEngineLoader({
       const tmp = `${enginePath()}.tmp`;
       await fsImpl.writeFile(tmp, bytes);
       await fsImpl.rename(tmp, enginePath());
-      await fsImpl.writeFile(metaPath(), JSON.stringify({ version, fetchedAt: at }));
+      await fsImpl.writeFile(metaPath(), JSON.stringify({ version, fetchedAt: at, listRevision: FILTER_LIST_REVISION }));
     } catch (error) {
       log('cache not written', error && error.message);
     }
@@ -202,6 +205,7 @@ function createAdblockEngineLoader({
         const at = now();
         setEngine(next);
         fetchedAt = at;
+        listRevision = FILTER_LIST_REVISION;
         await writeCache(bytes, at);
         return true;
       } catch (error) {
@@ -215,7 +219,7 @@ function createAdblockEngineLoader({
   }
 
   function isStale() {
-    return !engine || now() - fetchedAt >= maxAgeMs;
+    return !engine || listRevision !== FILTER_LIST_REVISION || now() - fetchedAt >= maxAgeMs;
   }
 
   /** Rafraîchit si les listes ont plus d'un jour, sauf échec récent. */
@@ -340,7 +344,7 @@ const INJECT_CHANNEL = '@ghostery/adblocker/inject-cosmetic-filters';
 const MUTATION_CHANNEL = '@ghostery/adblocker/is-mutation-observer-enabled';
 
 /**
- * Service partagé par toutes les fenêtres (une session, un moteur). Chaque gestionnaire d'onglets
+ * Service partagé par les sessions des fenêtres (un seul moteur). Chaque gestionnaire d'onglets
  * déclare ses onglets (`trackTab`) pour recevoir le nombre de requêtes bloquées.
  */
 function createAdblockService({ userDataDir, electron }) {
@@ -361,6 +365,8 @@ function createAdblockService({ userDataDir, electron }) {
   const tracked = new Map();
   let isProtectedUrl = () => false;
   const installed = new WeakSet();
+  const cosmeticSessions = new WeakSet();
+  let cosmeticHandlersRegistered = false;
   let timers = null;
 
   function pageUrlFor(webContentsId) {
@@ -407,19 +413,23 @@ function createAdblockService({ userDataDir, electron }) {
       });
       // Un seul écouteur webRequest par session : passe par le répartiteur (docs/extensions.md).
       webRequestHub(browserSession).add('onBeforeRequest', filter);
-      const cosmetic = createCosmeticHandlers({
-        getEngine: loader.getEngine,
-        settings,
-        isProtectedUrl: (url) => isProtectedUrl(url),
-        isBrowserTabSender: (sender) => tracked.has(sender.id) && sender.session === browserSession,
-      });
       try {
+        if (!cosmeticHandlersRegistered) {
+          const cosmetic = createCosmeticHandlers({
+            getEngine: loader.getEngine,
+            settings,
+            isProtectedUrl: (url) => isProtectedUrl(url),
+            isBrowserTabSender: (sender) => tracked.has(sender.id) && cosmeticSessions.has(sender.session),
+          });
+          ipcMain.handle(INJECT_CHANNEL, cosmetic.injectCosmeticFilters);
+          ipcMain.handle(MUTATION_CHANNEL, cosmetic.isMutationObserverEnabled);
+          cosmeticHandlersRegistered = true;
+        }
         browserSession.registerPreloadScript({
           type: 'frame',
           filePath: require.resolve('@ghostery/adblocker-electron-preload'),
         });
-        ipcMain.handle(INJECT_CHANNEL, cosmetic.injectCosmeticFilters);
-        ipcMain.handle(MUTATION_CHANNEL, cosmetic.isMutationObserverEnabled);
+        cosmeticSessions.add(browserSession);
       } catch (error) {
         console.warn('[adblock] cosmetic filters unavailable', error && error.message);
       }
