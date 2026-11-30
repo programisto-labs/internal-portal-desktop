@@ -29,6 +29,7 @@ const { createExtensionRegistry, normalizeOrigin, normalizePolicy, policyBlockRe
 const { checkVersions, downloadStoreExtension, isStoreUpdateUrl, parseStoreReference } = require('./store-client');
 const { createDnrService } = require('./dnr/service');
 const { launchWebAuthFlow } = require('./identity');
+const { isChromeWebStoreUrl } = require('./webstore-ipc');
 
 const WEBSTORE_ORIGIN = 'https://chromewebstore.google.com';
 const UPDATE_FIRST_DELAY_MS = 30 * 1000;
@@ -662,7 +663,8 @@ function createExtensionsService({ electron, userDataDir, chromeVersion, isProte
     webstoreHandlersInstalled = true;
     const contextFor = (event) => {
       const frame = event.senderFrame;
-      if (!frame || !String(frame.origin || frame.url || '').startsWith(WEBSTORE_ORIGIN)) return null;
+      // Hôtes stricts : `startsWith(origine)` acceptait chromewebstore.google.com.evil.test.
+      if (!frame || !(isChromeWebStoreUrl(frame.url) || isChromeWebStoreUrl(frame.origin))) return null;
       return contexts.get(event.sender.session) || null;
     };
     const statusOf = (ctx, id) => {
@@ -831,8 +833,10 @@ function createExtensionsService({ electron, userDataDir, chromeVersion, isProte
     } else {
       console.warn('[extensions] electron-chrome-extensions router not found: DNR and identity unavailable');
     }
-    // Page du Chrome Web Store : « Ajouter à Lasco » (script de page d'electron-chrome-web-store).
+    // Page du Chrome Web Store : « Ajouter à Lasco » (script de page d'electron-chrome-web-store)
+    // et reprise du bouton grisé (webstore-ipc.js), même session.
     browserSession.registerPreloadScript({ id: 'lasco-webstore', type: 'frame', filePath: require.resolve('electron-chrome-web-store/preload') });
+    browserSession.registerPreloadScript({ id: 'lasco-webstore-install', type: 'frame', filePath: path.join(__dirname, 'webstore-ipc.js') });
     installWebstoreHandlers();
 
     browserSession.extensions.on('extension-loaded', (_event, extension) => {

@@ -149,6 +149,7 @@ function getHttpsFirst() {
   return httpsFirstState;
 }
 const { WEB_PAGE_CHANNELS: ADBLOCK_PAGE_CHANNELS } = require('./browser-tabs/adblock');
+const { WEBSTORE_IPC_CHANNELS } = require('./extensions/webstore-ipc');
 
 /**
  * Barrière IPC (docs/security.md) : posée avant tout gestionnaire. Une page web (onglet, fenêtre
@@ -156,7 +157,14 @@ const { WEB_PAGE_CHANNELS: ADBLOCK_PAGE_CHANNELS } = require('./browser-tabs/adb
  */
 const ipcGate = createIpcGate({
   isTrustedFrameUrl: (url) => isPortalNavigationUrl(url),
-  webChannels: [...PASSWORD_PAGE_CHANNELS, ...FORM_AUTOFILL_PAGE_CHANNELS, ...ADBLOCK_PAGE_CHANNELS, HISTORY_WHEEL_CHANNEL],
+  webChannels: [
+    ...PASSWORD_PAGE_CHANNELS,
+    ...FORM_AUTOFILL_PAGE_CHANNELS,
+    ...ADBLOCK_PAGE_CHANNELS,
+    HISTORY_WHEEL_CHANNEL,
+    // Page du Chrome Web Store seulement : le gestionnaire ignore toute autre origine.
+    ...WEBSTORE_IPC_CHANNELS,
+  ],
 });
 ipcGate.install(ipcMain);
 // Aucune page n'embarque de <webview> (balise désactivée partout) : refusé aussi si une page l'active.
