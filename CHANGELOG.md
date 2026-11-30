@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.15.3](https://github.com/programisto-labs/internal-portal-desktop/compare/v2.15.2...v2.15.3) (2026-11-30)
+
+
+### Corrections
+
+* **browser:** install from the Chrome Web Store button ([#115](https://github.com/programisto-labs/internal-portal-desktop/issues/115)) ([e65b3af](https://github.com/programisto-labs/internal-portal-desktop/commit/e65b3afa796362cf05f1bdab5d30a562584a0ab0))
+
 ## [2.15.2](https://github.com/programisto-labs/internal-portal-desktop/compare/v2.15.1...v2.15.2) (2026-11-30)
 
 
