@@ -64,7 +64,19 @@ const { createPasswordController } = require('./passwords');
 const { createPasswordPopover } = require('./password-popover');
 const { createFormAutofillController, FORM_AUTOFILL_OWNER } = require('./form-autofill');
 const { createExternalAppLauncher, createExternalAppPermissionStore } = require('./external-apps');
-const { resolveRelayedShellShortcut } = require('./shell-shortcuts');
+const {
+  resolveRelayedShellShortcut,
+  handleGuestCommandPaletteKey,
+} = require('./shell-shortcuts');
+const {
+  HISTORY_WHEEL_CHANNEL,
+  HISTORY_HINT_CHANNEL,
+  OVERSCROLL_END_MS,
+  applyShownHistory,
+  createGestureCooldown,
+  createOverscrollTracker,
+  ensureHistoryGesturePreload,
+} = require('./history-gesture');
 const { capturePageImage } = require('./page-capture');
 const { isPinnedCrossSiteNavigation, normalizePinnedUrl } = require('./pinned');
 const { createSiteZoomStore, nextZoomFactor, zoomSiteOf } = require('./site-zoom');
@@ -404,6 +416,10 @@ function createBrowserTabManager({
   sessionReady = null,
   onSessionCreated = null,
   extensions = null,
+  // ⌘K / Ctrl+K depuis une page web : la coquille ouvre sa palette (main.js).
+  onCommandPalette = null,
+  // Vrai pour une page du portail chargée dans l'onglet : elle gère déjà ⌘K.
+  isPortalDocument = null,
 }) {
   const browserPartition = privateMode ? assertInMemoryPartition(partition) : partition;
   // Fenêtre privée : zoom par site en mémoire, jamais écrit (docs/private-browsing.md).
@@ -474,6 +490,9 @@ function createBrowserTabManager({
   const agentControlled = new Set();
   /** webContents id → tab id, to route the password messages of a page to its tab. */
   const tabIdsByWebContents = new Map();
+  /** tabId → suivi du débordement horizontal (retour / avancer au geste). */
+  const historyGestures = new Map();
+  const historyCooldown = createGestureCooldown(500);
   /**
    * Onglets en veille (docs/tab-sleep.md) : leur vue est détruite, il reste de quoi les rouvrir à
    * l'identique. tabId → { url, title, favicon, entries, index, scroll, zoomFactor, muted, sleptAt }.
@@ -655,6 +674,8 @@ function createBrowserTabManager({
       adblock.install(browserSession);
       // Onglet « Responsive » des DevTools (docs/devtools-responsive.md).
       void installDevtoolsResponsive(browserSession);
+      // Retour / avancer au défilement horizontal (preload : faits du wheel, décision ici).
+      ensureHistoryGesturePreload(browserSession, browserPartition);
       // Extensions Chrome du profil (docs/extensions.md), après le bloqueur (répartiteur webRequest).
       notifyExtensions('onSession', browserSession, { partition: browserPartition });
       // Téléchargements de cette session (docs/downloads.md), rangés sous le profil de la fenêtre.
@@ -840,6 +861,7 @@ function createBrowserTabManager({
     }
     tabs.delete(tabId);
     agentControlled.delete(tabId);
+    historyGestures.delete(tabId);
     passwords.forgetTab(tabId);
     formAutofill.forgetTab(tabId);
     if (activeTabId === tabId) activeTabId = null;
@@ -1434,6 +1456,7 @@ function createBrowserTabManager({
       // l'onglet et revient à celui qui l'a ouvert, comme Chrome.
       passwords.forgetTab(tabId);
       formAutofill.forgetTab(tabId);
+      historyGestures.delete(tabId);
       tabs.delete(tabId);
       if (activeTabId === tabId) activeTabId = null;
       emitToRenderer(CLOSED_CHANNEL, { tabId });
@@ -1466,6 +1489,28 @@ function createBrowserTabManager({
         exitPageFullscreen(tabs.get(tabId));
         return;
       }
+      // ⌘K / Ctrl+K : la coquille ouvre sa palette, comme ⌘T ouvre un onglet.
+      // Une page du portail (même palette, et ses éditeurs) garde la touche.
+      let pageUrl = '';
+      try {
+        pageUrl = wc.getURL() || '';
+      } catch (_) {
+        pageUrl = '';
+      }
+      const palette = handleGuestCommandPaletteKey(
+        event,
+        input,
+        {
+          isMac: process.platform === 'darwin',
+          url: pageUrl,
+          isPortalUrl: typeof isPortalDocument === 'function' ? isPortalDocument : () => false,
+        },
+        () => {
+          const win = getMainWindow();
+          if (typeof onCommandPalette === 'function') onCommandPalette(win);
+        },
+      );
+      if (palette) return;
       const forward = (action) => emitToRenderer(SHORTCUT_CHANNEL, { tabId, action });
       // The find bar and the address bar live in the portal page: hand it the
       // keyboard focus first, otherwise the field is focused in the DOM but the
@@ -1521,6 +1566,20 @@ function createBrowserTabManager({
       if (key === 's' && (!input.shift || !captureReady)) return;
       event.preventDefault();
       handler();
+    });
+
+    // Débordement horizontal : gestureScrollBegin/End bornent le geste (anciens scroll-touch-*).
+    // Les deltaX arrivent du preload (lasco-nav:wheel) ; ici on ne fait que ouvrir et fermer.
+    const historyGesture = createOverscrollTracker();
+    historyGestures.set(tabId, historyGesture);
+    wc.on('input-event', (_event, inputEvent) => {
+      if (!inputEvent || historyGestures.get(tabId) !== historyGesture) return;
+      if (inputEvent.type === 'gestureScrollBegin') historyGesture.begin();
+      else if (inputEvent.type === 'gestureScrollEnd' || inputEvent.type === 'gestureFlingCancel') {
+        // Les `wheel` du preload arrivent par IPC, juste après : on laisse le seuil se remplir.
+        const token = historyGesture;
+        setTimeout(() => finishHistoryGesture(tabId, token), OVERSCROLL_END_MS);
+      }
     });
 
     wc.on('context-menu', (_event, params) => {
@@ -2644,6 +2703,72 @@ function createBrowserTabManager({
     return { ok: true, tabId };
   }
 
+  function historyCapability(tabId, action) {
+    const slept = sleepingTabs.get(tabId);
+    if (slept && Array.isArray(slept.entries)) {
+      if (action === 'back') return slept.index > 0;
+      return slept.index >= 0 && slept.index < slept.entries.length - 1;
+    }
+    const entry = tabs.get(tabId);
+    if (!entry || entry.view.webContents.isDestroyed()) return false;
+    const history = entry.view.webContents.navigationHistory;
+    const wc = entry.view.webContents;
+    if (action === 'back') return history && typeof history.canGoBack === 'function' ? history.canGoBack() : wc.canGoBack();
+    return history && typeof history.canGoForward === 'function' ? history.canGoForward() : wc.canGoForward();
+  }
+
+  function flashHistoryHint(tabId, action) {
+    const entry = tabs.get(tabId);
+    if (!entry || entry.view.webContents.isDestroyed()) return;
+    try {
+      entry.view.webContents.send(HISTORY_HINT_CHANNEL, { action });
+    } catch (_) {
+      // Vue en cours de fermeture.
+    }
+  }
+
+  /**
+   * Retour / avancer de l'onglet web affiché. `shown: false` si la coquille montre un onglet
+   * du portail (pas de vue native) : l'appelant relaie alors le geste à la page.
+   */
+  function performHistoryGesture(action) {
+    const shown = Boolean(viewsVisible && activeTabId);
+    return applyShownHistory({
+      action,
+      shown,
+      canGoBack: shown && historyCapability(activeTabId, 'back'),
+      canGoForward: shown && historyCapability(activeTabId, 'forward'),
+      goBack: () => goBack({ tabId: activeTabId }),
+      goForward: () => goForward({ tabId: activeTabId }),
+      cooldown: historyCooldown,
+    });
+  }
+
+  function finishHistoryGesture(tabId, tracker) {
+    if (!tracker || historyGestures.get(tabId) !== tracker) return;
+    const action = tracker.end();
+    if (!action || !viewsVisible || activeTabId !== tabId) return;
+    const result = performHistoryGesture(action);
+    if (result.navigated) flashHistoryHint(tabId, action);
+  }
+
+  /** Faits de défilement du preload. Vrai si ce webContents est un de nos onglets. */
+  function handleHistoryWheel(event, payload) {
+    const sender = event && event.sender;
+    const tabId = sender ? tabIdsByWebContents.get(sender.id) : undefined;
+    if (!tabId || !tabs.has(tabId)) return false;
+    const frame = event.senderFrame;
+    if (!frame || frame !== sender.mainFrame) return true;
+    const tracker = historyGestures.get(tabId);
+    if (!tracker || !payload || typeof payload !== 'object') return true;
+    if (payload.phase === 'end') {
+      finishHistoryGesture(tabId, tracker);
+      return true;
+    }
+    if (payload.phase === 'sample') tracker.wheel(payload);
+    return true;
+  }
+
   /** Retour / avancer sur un onglet en veille : il se rouvre directement sur la page voulue. */
   function wakeAtOffset(tabId, offset) {
     const slept = sleepingTabs.get(tabId);
@@ -3530,6 +3655,8 @@ function createBrowserTabManager({
     close,
     goBack,
     goForward,
+    performHistoryGesture,
+    handleHistoryWheel,
     reload,
     setMuted,
     setPinned,
@@ -3636,6 +3763,7 @@ module.exports = {
   OPEN_REQUEST_CHANNEL,
   FIND_RESULT_CHANNEL,
   SHORTCUT_CHANNEL,
+  HISTORY_WHEEL_CHANNEL,
   BROWSER_PARTITION,
   parseKeyCombo,
   nextZoomFactor,
