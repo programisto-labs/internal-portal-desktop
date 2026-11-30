@@ -41,14 +41,12 @@ function isPortalPath(value) {
 
 /**
  * Lasco AI is the shell column, never a tab. Dropped on commit and when a saved session is
- * loaded: column routes (`/ai/**` except vault, integrations, library), the old home tab
- * (`/`, `/dashboard`), and the old full-page chat (`/assistant`, `/ai-agents/:id/conversations`).
- * Dashboard sub-pages (`/dashboard/planning`) stay.
+ * loaded: column routes (`/ai/**` except vault, integrations, library) and the old full-page
+ * chat (`/assistant`, `/ai-agents/:id/conversations`). The home page `/dashboard` stays.
  */
 function isLascoAiPortalPath(href) {
   if (!isPortalPath(href)) return false;
   const path = href.split(/[?#]/)[0].replace(/\/+$/, '') || '/';
-  if (path === '/' || /\/dashboard$/.test(path)) return true;
   const segments = path.split('/').filter(Boolean);
   const aiIndex = segments.indexOf('ai');
   if (aiIndex >= 0 && aiIndex <= 2) {

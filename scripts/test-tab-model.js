@@ -34,17 +34,13 @@ describe('tab model records', () => {
       '/clad/ai',
       '/clad/ai/agents/a1/c/c1',
       '/clad/ai/agents/a1/settings',
-      '/dashboard',
-      '/clad/dashboard',
-      '/clad/programisto/dashboard',
-      '/',
       '/clad/assistant',
       '/clad/programisto/ai-agents/a1/conversations',
     ]) {
       assert.equal(isLascoAiPortalPath(href), true, href);
       assert.equal(sanitizeTabRecord(tab('ai', { href, title: 'Lasco AI' })), null, href);
     }
-    for (const href of ['/clad/ai/vault', '/clad/ai/integrations', '/clad/ai/library/new', '/clad/dashboard/planning', '/clad/calendar']) {
+    for (const href of ['/clad/dashboard', '/dashboard', '/', '/clad/ai/vault', '/clad/ai/integrations', '/clad/ai/library/new', '/clad/dashboard/planning', '/clad/calendar']) {
       assert.equal(isLascoAiPortalPath(href), false, href);
       assert.equal(sanitizeTabRecord(tab('keep', { href })).href, href);
     }
@@ -57,15 +53,15 @@ describe('tab model records', () => {
       scope: '/clad',
       tabs: [
         tab('ai', { href: '/clad/ai/agents', title: 'Lasco AI' }),
-        tab('home', { href: '/clad/dashboard', title: 'Lasco AI' }),
+        tab('home', { href: '/clad/dashboard', title: 'Accueil' }),
         tab('cal', { href: '/clad/calendar', title: 'Calendrier' }),
       ],
-      activeId: 'home',
+      activeId: 'ai',
       locationHref: '/clad/ai/agents',
     });
     const committed = model.readStrip('main', '/clad');
-    assert.deepEqual(committed.tabs.map((item) => item.id), ['cal']);
-    assert.equal(committed.activeId, 'cal');
+    assert.deepEqual(committed.tabs.map((item) => item.id), ['home', 'cal']);
+    assert.equal(committed.activeId, 'home');
     assert.equal(committed.locationHref, null);
 
     // Session écrite par une ancienne version, relue telle quelle.
@@ -80,11 +76,11 @@ describe('tab model records', () => {
             '/clad': {
               tabs: [
                 { id: 'ai', kind: 'internal', href: '/clad/ai/agents', title: 'Lasco AI', lastUsedAt: 1 },
-                { id: 'home', kind: 'internal', href: '/clad/dashboard', title: 'Lasco AI', lastUsedAt: 2 },
+                { id: 'home', kind: 'internal', href: '/clad/dashboard', title: 'Accueil', lastUsedAt: 2 },
                 { id: 'cal', kind: 'internal', href: '/clad/calendar', title: 'Calendrier', lastUsedAt: 3 },
               ],
-              activeId: 'home',
-              locationHref: '/clad/dashboard',
+              activeId: 'ai',
+              locationHref: '/clad/ai/agents',
             },
           },
         },
@@ -94,7 +90,7 @@ describe('tab model records', () => {
           lastScope: '/clad',
           strips: {
             '/clad': {
-              tabs: [{ id: 'ai', kind: 'internal', href: '/clad/dashboard', title: 'Lasco AI', lastUsedAt: 1 }],
+              tabs: [{ id: 'ai', kind: 'internal', href: '/clad/ai/agents', title: 'Lasco AI', lastUsedAt: 1 }],
               activeId: 'ai',
               locationHref: '/clad/ai',
             },
@@ -102,8 +98,8 @@ describe('tab model records', () => {
         },
       ],
     });
-    assert.deepEqual(restored.readStrip('main', '/clad').tabs.map((item) => item.id), ['cal']);
-    assert.equal(restored.readStrip('main', '/clad').activeId, 'cal');
+    assert.deepEqual(restored.readStrip('main', '/clad').tabs.map((item) => item.id), ['home', 'cal']);
+    assert.equal(restored.readStrip('main', '/clad').activeId, 'home');
     assert.equal(restored.readStrip('main', '/clad').locationHref, null);
     assert.deepEqual(restored.readStrip('w-only', '/clad').tabs, []);
     assert.equal(restored.windowsToRestore().some((win) => win.startHref && isLascoAiPortalPath(win.startHref)), false);
