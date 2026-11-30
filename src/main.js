@@ -863,7 +863,11 @@ function getSettings() {
   return VM_MODE ? applyVmSettings(settings, { downloadsDirectory: app.getPath('downloads') }) : settings;
 }
 
-/** Route a Lasco link (lasco:// or portal URL) to a portal tab when "open links in app" is on. */
+/**
+ * Route a Lasco link (lasco:// or portal URL) to the portal when "open links in app" is on.
+ * Lasco AI paths (`/ai/**`, `/dashboard`, old chat) are included: the page focuses the column
+ * instead of adding a tab. The shell never creates that tab itself.
+ */
 function routePortalLinkInApp(urlString) {
   // VM mode: no portal in the window, a portal link is an ordinary web page of the tab.
   if (VM_MODE || !getSettings().openLinksInApp) return false;
@@ -3395,6 +3399,16 @@ function registerWindowIPC() {
     return true;
   });
   // macOS 13+: the login item may wait for approval in Réglages Système > Général > Ouverture.
+  // Réglages > Général > Importer depuis un autre navigateur : l'assistant vit dans le portail.
+  ipcMain.handle('settings-modal-open-browser-import', (event) => {
+    if (!fromSettings(event)) return { ok: false, error: 'forbidden' };
+    const win = mainPortalWindow();
+    if (!win || win.isDestroyed()) return { ok: false, error: 'no-window' };
+    win.webContents.send('browser-import-open');
+    closeSettings();
+    if (!win.isDestroyed()) win.focus();
+    return { ok: true };
+  });
   ipcMain.handle('settings-modal-open-login-items', (event) => {
     if (!fromSettings(event) || process.platform !== 'darwin') return false;
     void shell.openExternal('x-apple.systempreferences:com.apple.LoginItems-Settings.extension');

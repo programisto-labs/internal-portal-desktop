@@ -39,6 +39,35 @@ function isPortalPath(value) {
   );
 }
 
+/**
+ * Lasco AI is the shell column, never a tab. Dropped on commit and when a saved session is
+ * loaded: column routes (`/ai/**` except vault, integrations, library), the old home tab
+ * (`/`, `/dashboard`), and the old full-page chat (`/assistant`, `/ai-agents/:id/conversations`).
+ * Dashboard sub-pages (`/dashboard/planning`) stay.
+ */
+function isLascoAiPortalPath(href) {
+  if (!isPortalPath(href)) return false;
+  const path = href.split(/[?#]/)[0].replace(/\/+$/, '') || '/';
+  if (path === '/' || /\/dashboard$/.test(path)) return true;
+  const segments = path.split('/').filter(Boolean);
+  const aiIndex = segments.indexOf('ai');
+  if (aiIndex >= 0 && aiIndex <= 2) {
+    const first = segments[aiIndex + 1];
+    if (!first || (first !== 'vault' && first !== 'integrations' && first !== 'library')) return true;
+  }
+  const agentsIndex = segments.indexOf('ai-agents');
+  if (
+    agentsIndex >= 0 &&
+    agentsIndex <= 2 &&
+    segments[agentsIndex + 1] &&
+    segments[agentsIndex + 2] === 'conversations'
+  ) {
+    return true;
+  }
+  const assistantIndex = segments.indexOf('assistant');
+  return assistantIndex >= 0 && assistantIndex <= 2 && segments.length === assistantIndex + 1;
+}
+
 function isHttpUrl(value) {
   if (typeof value !== 'string' || value.length > MAX_HREF_LENGTH) return false;
   try {
@@ -75,6 +104,7 @@ function sanitizeTabRecord(raw) {
   const kind = raw.kind === 'external' ? 'external' : 'internal';
   const href = kind === 'external' ? (isHttpUrl(raw.href) ? raw.href : null) : isPortalPath(raw.href) ? raw.href : null;
   if (!href) return null;
+  if (kind !== 'external' && isLascoAiPortalPath(href)) return null;
   let favicon = null;
   if (
     typeof raw.favicon === 'string' &&
@@ -242,7 +272,10 @@ function createTabModel({ onChange, onEvents, onPersist, now = () => Date.now() 
       const tabs = Array.isArray(p.tabs) ? sanitizeTabs(p.tabs) : prev ? prev.tabs : [];
       let activeId = isId(p.activeId) ? p.activeId : prev ? prev.activeId : null;
       if (activeId && !tabs.some((tab) => tab.id === activeId)) activeId = tabs[0] ? tabs[0].id : null;
-      const locationHref = isPortalPath(p.locationHref) ? p.locationHref : prev ? prev.locationHref : null;
+      let locationHref = isPortalPath(p.locationHref) ? p.locationHref : prev ? prev.locationHref : null;
+      if (locationHref && isLascoAiPortalPath(locationHref)) {
+        locationHref = prev && prev.locationHref && !isLascoAiPortalPath(prev.locationHref) ? prev.locationHref : null;
+      }
       const next = {
         tabs,
         activeId,
@@ -280,6 +313,7 @@ function createTabModel({ onChange, onEvents, onPersist, now = () => Date.now() 
           emit(fromKey, scope, next, 'main', []);
         }
       }
+      if (record && record.kind !== 'external' && isLascoAiPortalPath(record.href)) record = null;
       if (!record) record = sanitizeTabRecord(fallback);
       if (!record) return false;
       const prev = to.strips[scope] || { tabs: [], activeId: null, revision: 0, locationHref: null, updatedAt: 0 };
@@ -355,7 +389,8 @@ function createTabModel({ onChange, onEvents, onPersist, now = () => Date.now() 
           win.strips[scope] = {
             tabs,
             activeId,
-            locationHref: isPortalPath(strip.locationHref) ? strip.locationHref : null,
+            locationHref:
+              isPortalPath(strip.locationHref) && !isLascoAiPortalPath(strip.locationHref) ? strip.locationHref : null,
             revision: 1,
             updatedAt: Number.isFinite(strip.updatedAt) ? strip.updatedAt : 0,
           };
@@ -373,8 +408,14 @@ function createTabModel({ onChange, onEvents, onPersist, now = () => Date.now() 
  */
 function restoreHrefOf(strip) {
   const active = strip.tabs.find((tab) => tab.id === strip.activeId) || strip.tabs[0];
-  if (active && active.kind === 'internal') return active.href;
-  return strip.locationHref || null;
+  if (active && active.kind === 'internal' && !isLascoAiPortalPath(active.href)) return active.href;
+  if (active && active.kind === 'external') {
+    return strip.locationHref && !isLascoAiPortalPath(strip.locationHref) ? strip.locationHref : null;
+  }
+  const next = strip.tabs.find((tab) => tab.kind === 'internal' && !isLascoAiPortalPath(tab.href));
+  if (next) return next.href;
+  if (strip.locationHref && !isLascoAiPortalPath(strip.locationHref)) return strip.locationHref;
+  return null;
 }
 
 /** New key for a detached window. */
@@ -391,6 +432,7 @@ module.exports = {
   diffStrips,
   sanitizeTabRecord,
   sanitizeTabs,
+  isLascoAiPortalPath,
   sanitizeBounds,
   isWindowKey,
   restoreHrefOf,

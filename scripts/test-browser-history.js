@@ -102,6 +102,33 @@ describe('browser history store', () => {
     assert.equal(createHistoryStore({ filePath, fsImpl }).list().total, 0);
   });
 
+  it('records a visit, keeps its favicon, and lists the newest first', () => {
+    let t = 10;
+    const fsImpl = memoryFs();
+    const filePath = '/data/history.json';
+    const store = createHistoryStore({ filePath, fsImpl, now: () => t });
+    store.recordVisit('https://chromewebstore.google.com/detail/x', 'Chrome Web Store');
+    t = 20;
+    store.recordVisit('https://github.com/org', 'GitHub');
+    assert.equal(store.rememberFavicon('https://github.com/org', 'https://github.githubassets.com/favicons/favicon.svg'), true);
+    assert.equal(store.rememberFavicon('https://github.com/org', 'javascript:alert(1)'), false);
+    t = 30;
+    store.recordVisit('https://x.com/home', 'X');
+    assert.equal(store.rememberFavicon('https://x.com/home', 'https://abs.twimg.com/favicons/twitter.3.ico'), true);
+    const { items, total } = store.list({ limit: 10 });
+    assert.equal(total, 3);
+    assert.deepEqual(
+      items.map((entry) => entry.title),
+      ['X', 'GitHub', 'Chrome Web Store'],
+    );
+    assert.equal(items[0].favicon, 'https://abs.twimg.com/favicons/twitter.3.ico');
+    assert.equal(items[1].favicon, 'https://github.githubassets.com/favicons/favicon.svg');
+    assert.equal(items[2].favicon, undefined);
+    store.flush();
+    const reloaded = createHistoryStore({ filePath, fsImpl });
+    assert.equal(reloaded.list().items[1].favicon, 'https://github.githubassets.com/favicons/favicon.svg');
+  });
+
   it('clear empties memory and disk', () => {
     const fsImpl = memoryFs();
     const filePath = '/data/history.json';
