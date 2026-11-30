@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.14.3](https://github.com/programisto-labs/internal-portal-desktop/compare/v2.14.2...v2.14.3) (2026-11-30)
+
+
+### Corrections
+
+* **browser:** improve ad blocking on Leboncoin ([#109](https://github.com/programisto-labs/internal-portal-desktop/issues/109)) ([9fa736c](https://github.com/programisto-labs/internal-portal-desktop/commit/9fa736cf1f2f85fd2f9a45586b69fa6d0f7ffa62))
+
 ## [2.14.2](https://github.com/programisto-labs/internal-portal-desktop/compare/v2.14.1...v2.14.2) (2026-11-30)
 
 
