@@ -1,5 +1,7 @@
 'use strict';
 
+const { sameOrigin } = require('./url-origin');
+
 /**
  * Detached tab windows: any tab of the internal browser (portal page, web page, Lasco Code)
  * can move to its own window and back, from the tab menu or by dragging the tab out of the
@@ -232,7 +234,7 @@ function isSpareWindowUsable({ url, href, origin }) {
   try {
     const current = new URL(url);
     const expected = new URL(href, origin);
-    return current.origin === expected.origin && current.pathname === expected.pathname;
+    return sameOrigin(current, expected) && current.pathname === expected.pathname;
   } catch (_) {
     return false;
   }

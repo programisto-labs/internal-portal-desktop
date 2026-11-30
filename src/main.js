@@ -90,6 +90,7 @@ const { createHostOpsStore, createJournal } = require('./host-ops/store');
 const { createHostOpsService } = require('./host-ops/service');
 const { createConfirm } = require('./host-ops/confirm');
 const { isTrustedHostOpsSender } = require('./host-ops/trust');
+const { urlOrigin, sameOrigin } = require('./url-origin');
 const { createForcedUpdateScheduler, FORCED_UPDATE_MAX_DEFER_MS } = require('./forced-update');
 const {
   createSecurityFloor,
@@ -228,7 +229,7 @@ const isDev = process.env.NODE_ENV === 'development';
 const remotePortalUrl = process.env.LASCO_PORTAL_URL
   || (isDev ? 'http://localhost:3001/' : 'https://app.lascoapp.com');
 let PORTAL_URL = remotePortalUrl;
-let PORTAL_ORIGIN = new URL(PORTAL_URL).origin;
+let PORTAL_ORIGIN = urlOrigin(PORTAL_URL);
 /** Set when the TanStack client is served from app://. Null means the remote web app. */
 let bundledRuntime = null;
 /**
@@ -378,7 +379,7 @@ function sendHarnessEvent(event) {
   const win = mainPortalWindow();
   if (!win || win.webContents.isDestroyed()) return;
   try {
-    if (new URL(win.webContents.getURL()).origin !== PORTAL_ORIGIN) return;
+    if (urlOrigin(win.webContents.getURL()) !== PORTAL_ORIGIN) return;
   } catch (_) {
     return;
   }
@@ -572,7 +573,7 @@ function ensureInlineConfirm(fallback) {
         if (!win || win.webContents.isDestroyed()) return false;
         let origin = null;
         try {
-          origin = new URL(win.webContents.getURL()).origin;
+          origin = urlOrigin(win.webContents.getURL());
         } catch (_) {
           origin = null;
         }
@@ -1151,7 +1152,7 @@ function setIconSafe(winOrDock, iconPath) {
 function isPortalNavigationUrl(urlString) {
   try {
     const u = new URL(urlString);
-    if (u.origin === new URL(PORTAL_URL).origin) {
+    if (sameOrigin(u, PORTAL_URL)) {
       return true;
     }
     if (isDev && u.protocol === 'http:' && (u.hostname === 'localhost' || u.hostname === '127.0.0.1')) {
@@ -1700,7 +1701,7 @@ function floatingPortalTabDescriptor(win, tab) {
   let href = tab.href;
   try {
     const current = new URL(win.webContents.getURL());
-    if (current.origin === PORTAL_ORIGIN && isPortalPath(current.pathname + current.search)) {
+    if (urlOrigin(current) === PORTAL_ORIGIN && isPortalPath(current.pathname + current.search)) {
       href = current.pathname + current.search + current.hash;
     }
   } catch (_) {
@@ -2620,7 +2621,7 @@ function registerWindowIPC() {
     if (!assertFromMainWindow(event) || !frame || frame !== event.sender.mainFrame) return;
     let origin = null;
     try {
-      origin = new URL(frame.url).origin;
+      origin = urlOrigin(frame.url);
     } catch {
       return;
     }
@@ -2637,7 +2638,7 @@ function registerWindowIPC() {
     if (!portalWindowEntry(BrowserWindow.fromWebContents(event.sender))) return false;
     if (!frame || frame !== event.sender.mainFrame) return false;
     try {
-      return new URL(frame.url).origin === PORTAL_ORIGIN;
+      return urlOrigin(frame.url) === PORTAL_ORIGIN;
     } catch {
       return false;
     }
@@ -2920,7 +2921,7 @@ function registerWindowIPC() {
     const frame = event.senderFrame;
     if (!entry || !frame || frame !== event.sender.mainFrame) return null;
     try {
-      if (new URL(frame.url).origin !== PORTAL_ORIGIN) return null;
+      if (urlOrigin(frame.url) !== PORTAL_ORIGIN) return null;
     } catch (_) {
       return null;
     }
@@ -3501,7 +3502,7 @@ function registerWindowIPC() {
     if (!assertFromMainWindow(event) || !frame || frame !== event.sender.mainFrame) return;
     let origin = null;
     try {
-      origin = new URL(frame.url).origin;
+      origin = urlOrigin(frame.url);
     } catch {
       return;
     }
