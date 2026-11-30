@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.15.0](https://github.com/programisto-labs/internal-portal-desktop/compare/v2.14.3...v2.15.0) (2026-11-30)
+
+
+### Nouveautés
+
+* **browser:** trackpad back/forward and Cmd+K from a web page ([#111](https://github.com/programisto-labs/internal-portal-desktop/issues/111)) ([d38e544](https://github.com/programisto-labs/internal-portal-desktop/commit/d38e54467d25c866fcc0710162136e498d6d30b4))
+
 ## [2.14.3](https://github.com/programisto-labs/internal-portal-desktop/compare/v2.14.2...v2.14.3) (2026-11-30)
 
 
