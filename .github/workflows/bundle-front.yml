@@ -75,6 +75,7 @@ jobs:
           # Build-time flags of the portal, as in its web image. Empty = flag unset
           # (Lasco Code defaults to on in bundle-front.mjs).
           LASCO_FRONT_CODE_WORKSPACE_ENABLED: ${{ vars.LASCO_FRONT_CODE_WORKSPACE_ENABLED }}
+          LASCO_FRONT_ARTCRAFT_ENABLED: ${{ vars.LASCO_FRONT_ARTCRAFT_ENABLED }}
           LASCO_FRONT_PERSISTED_QUERY_CACHE_ENABLED: ${{ vars.LASCO_FRONT_PERSISTED_QUERY_CACHE_ENABLED }}
           LASCO_FRONT_SENTRY_DSN: ${{ vars.LASCO_FRONT_SENTRY_DSN }}
           LASCO_FRONT_SENTRY_ENVIRONMENT: ${{ vars.LASCO_FRONT_SENTRY_ENVIRONMENT }}
