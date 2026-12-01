@@ -830,6 +830,30 @@ function createExtensionsService({ electron, userDataDir, chromeVersion, isProte
         own((event, details = {}) => launchWebAuthFlow({ electron, session: browserSession, extension: event.extension, details })),
         { permission: 'identity' },
       );
+      // `chrome.tabs.captureVisibleTab` : absent d'electron-chrome-extensions
+      // (pipettes comme ColorZilla, captures d'écran). Onglet visible de la fenêtre demandée.
+      const store = ctx.extensions.ctx.store;
+      const visibleTab = (windowId) => {
+        const win = typeof windowId === 'number' && windowId >= 0 ? store.getWindowById(windowId) : store.getCurrentWindow();
+        return win ? store.getActiveTabFromWindow(win) : store.getActiveTabOfCurrentWindow();
+      };
+      router.handle(
+        'tabs.captureVisibleTab',
+        own(async (event, windowId, options) => {
+          const opts = windowId && typeof windowId === 'object' ? windowId : options || {};
+          const tab = visibleTab(typeof windowId === 'number' ? windowId : null);
+          if (!tab || tab.isDestroyed()) throw new Error('No active tab to capture.');
+          if (!hostAllowed(key, event.extension.id, tab.getURL())) {
+            throw new Error('Cannot access contents of the page. Extension manifest must request permission to access the respective host.');
+          }
+          const image = await tab.capturePage();
+          if (opts.format === 'jpeg') {
+            const quality = Number.isFinite(opts.quality) ? Math.max(0, Math.min(100, Math.round(opts.quality))) : 92;
+            return `data:image/jpeg;base64,${image.toJPEG(quality).toString('base64')}`;
+          }
+          return image.toDataURL();
+        }),
+      );
     } else {
       console.warn('[extensions] electron-chrome-extensions router not found: DNR and identity unavailable');
     }

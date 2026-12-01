@@ -69,6 +69,13 @@ describe('manifeste effectif', () => {
     for (const script of m.content_scripts) assert.ok(script.exclude_matches.includes('https://app.lascoapp.com/*'));
   });
 
+  it("n'exclut jamais un schéma refusé par Chrome (front embarqué app://)", () => {
+    const m = effectiveManifest(original, { siteAccess: 'all', protectedOrigins: ['app://app.lascoapp.com', ...lasco, 'nimporte quoi'] });
+    for (const script of m.content_scripts) {
+      assert.deepEqual(script.exclude_matches, ['https://app.lascoapp.com/*']);
+    }
+  });
+
   it('« Sur certains sites » réduit les hôtes et les scripts aux sites accordés', () => {
     const m = effectiveManifest(original, { siteAccess: 'specific', sites: ['https://github.com'], protectedOrigins: lasco });
     assert.deepEqual(m.host_permissions, ['https://github.com/*', 'https://*.github.com/*']);

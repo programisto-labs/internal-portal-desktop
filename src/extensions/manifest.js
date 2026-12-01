@@ -142,12 +142,17 @@ function patternsForSite(origin) {
   }
 }
 
-/** Motifs d'exclusion des adresses de Lasco (origines du portail et de l'API). */
+/**
+ * Motifs d'exclusion des adresses de Lasco (origines du portail et de l'API).
+ * Seulement http(s) : Chrome refuse tout le manifeste pour un autre schéma (`app://` du front
+ * embarqué : « Invalid scheme »), et une page `app://` n'est jamais dans la session des extensions.
+ */
 function lascoExcludePatterns(protectedOrigins) {
   const out = new Set();
   for (const origin of protectedOrigins || []) {
     try {
       const url = new URL(origin);
+      if ((url.protocol !== 'http:' && url.protocol !== 'https:') || !url.hostname) continue;
       out.add(`${url.protocol}//${url.hostname}/*`);
     } catch (_) {
       // Origine illisible : ignorée.
