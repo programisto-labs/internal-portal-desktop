@@ -186,6 +186,22 @@ describe('bundled front protocol', () => {
     assert.doesNotMatch(response.headers.get('set-cookie'), /Domain=/i);
   });
 
+  it('relays a 204 write without a body instead of failing the request', async () => {
+    const handle = handler(async () => new Response(null, {
+      status: 204,
+      headers: { 'x-powered-by': 'Express' },
+    }));
+    const saved = await handle(new Request(`${APP_ORIGIN}/__proxy_api/teacher-planning/sessions/abc/attendance`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ entries: [] }),
+    }));
+    assert.equal(saved.status, 204);
+    assert.equal(saved.body, null);
+    const notModified = await handle(new Request(`${APP_ORIGIN}/__proxy_api/contacts`));
+    assert.equal(notModified.status, 204);
+  });
+
   it('returns 502 when the API cannot be reached', async () => {
     const handle = handler(async () => {
       throw new Error('down');

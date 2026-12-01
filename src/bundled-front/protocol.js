@@ -13,6 +13,9 @@ const {
 } = require('./proxy');
 const { createNonce, applyNonce, securityHeaders } = require('./csp');
 
+/** Statuses a Fetch `Response` must be built with a null body. */
+const NULL_BODY_STATUSES = new Set([101, 103, 204, 205, 304]);
+
 const MIME = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -195,7 +198,10 @@ async function proxyRequest(request, url, prefix, deps, publicOrigin) {
     const rewritten = rewriteSetCookie(cookie);
     if (rewritten) responseHeaders.append('set-cookie', rewritten);
   }
-  const payload = request.method === 'HEAD' ? null : Buffer.from(await upstream.arrayBuffer());
+  // 204 / 205 / 304 carry no body: `new Response(<any buffer>, { status: 204 })` throws, the
+  // protocol handler fails and the page sees « Failed to fetch » (attendance save, every 204 write).
+  const nullBody = request.method === 'HEAD' || NULL_BODY_STATUSES.has(upstream.status);
+  const payload = nullBody ? null : Buffer.from(await upstream.arrayBuffer());
   return new Response(payload, { status: upstream.status, headers: responseHeaders });
 }
 
