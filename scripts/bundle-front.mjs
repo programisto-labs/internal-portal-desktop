@@ -118,6 +118,9 @@ try {
     NEXT_PUBLIC_API_ORIGIN: arg('--api-origin', process.env.LASCO_API_ORIGIN || 'https://api.lascoapp.com'),
     VITE_API_ORIGIN: arg('--api-origin', process.env.LASCO_API_ORIGIN || 'https://api.lascoapp.com'),
     ...publicFlag('CODE_WORKSPACE_ENABLED', 'true'),
+    // Sans ce flag, le portail n'offre pas ArtCraft et télécharge les fichiers Office au lieu de les ouvrir.
+    // L'API décide toujours par l'intégration ArtCraft de l'entité ; les éditeurs passent par le proxy /artcraft.
+    ...publicFlag('ARTCRAFT_ENABLED', 'true'),
     NEXT_PUBLIC_SERVICE_WORKER_ENABLED: 'false',
     VITE_SERVICE_WORKER_ENABLED: 'false',
     ...Object.assign({}, ...PASSTHROUGH_FLAGS.map((name) => publicFlag(name))),
@@ -155,6 +158,7 @@ try {
     apiOrigin: env.VITE_API_ORIGIN,
     artcraftBundled: false,
     codeWorkspaceEnabled: env.VITE_CODE_WORKSPACE_ENABLED === 'true',
+    artcraftEnabled: env.VITE_ARTCRAFT_ENABLED === 'true',
   };
   fs.writeFileSync(path.join(outDir, 'front-manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
   fs.writeFileSync(path.join(outDir, '.gitkeep'), '');
