@@ -1,5 +1,20 @@
 # Changelog
 
+## [2.16.0](https://github.com/programisto-labs/internal-portal-desktop/compare/v2.15.4...v2.16.0) (2026-12-01)
+
+
+### Nouveautés
+
+* **settings:** ouvrir les Réglages sous Windows et Linux ([#127](https://github.com/programisto-labs/internal-portal-desktop/issues/127)) ([22569c8](https://github.com/programisto-labs/internal-portal-desktop/commit/22569c8d2c2d4bcde848f29dbdc2e298bf63bbc5))
+
+
+### Corrections
+
+* **bundled-front:** ouvrir les fichiers Office dans ArtCraft ([#125](https://github.com/programisto-labs/internal-portal-desktop/issues/125)) ([069c095](https://github.com/programisto-labs/internal-portal-desktop/commit/069c095f3eb9935260c6989134371aba0ae2ba4d))
+* **bundled-front:** relayer les réponses 204 sans corps ([#123](https://github.com/programisto-labs/internal-portal-desktop/issues/123)) ([8fe657b](https://github.com/programisto-labs/internal-portal-desktop/commit/8fe657bfc0e01019e9e3985e56b7d28106702de8))
+* **deps:** Bump adm-zip from 0.5.16 to 0.6.1 ([#122](https://github.com/programisto-labs/internal-portal-desktop/issues/122)) ([34a7e44](https://github.com/programisto-labs/internal-portal-desktop/commit/34a7e44e8455646f41f04de2b147a5195f609e33))
+* **extensions:** AdBlock chargé et pipette de ColorZilla ([#126](https://github.com/programisto-labs/internal-portal-desktop/issues/126)) ([de81c69](https://github.com/programisto-labs/internal-portal-desktop/commit/de81c69e8515230dd3dea7cea2124a2968d5d2ac))
+
 ## [2.15.4](https://github.com/programisto-labs/internal-portal-desktop/compare/v2.15.3...v2.15.4) (2026-11-30)
 
 
