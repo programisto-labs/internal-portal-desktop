@@ -164,7 +164,7 @@
     "@ghostery/adblocker": "2.20.3",
     "@ghostery/adblocker-electron": "2.20.3",
     "@ghostery/adblocker-electron-preload": "2.20.3",
-    "adm-zip": "0.5.16",
+    "adm-zip": "0.6.1",
     "electron-chrome-extensions": "4.10.0",
     "electron-chrome-web-store": "0.13.0",
     "electron-updater": "^6.8.11",
