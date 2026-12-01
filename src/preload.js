@@ -499,6 +499,13 @@ const desktopBridge = {
       forget: (payload) => ipcRenderer.invoke('browser-profile-forget', payload),
     },
   }),
+  /**
+   * Réglages de Lasco Desktop depuis le menu ☰ du portail (docs/shortcuts.md) : sous Windows et Linux, la
+   * fenêtre est sans cadre, le menu Fichier > Réglages… n'est donc pas visible.
+   */
+  ...(exposePortalBridges && !vmMode && {
+    appSettings: { open: (section) => ipcRenderer.invoke('app-settings-open', section) },
+  }),
   /** Navigation privée (docs/private-browsing.md) : menu ☰ du navigateur du portail. */
   ...(exposePortalBridges && !vmMode && {
     privateBrowsing: { openWindow: () => ipcRenderer.invoke('private-window-open') },

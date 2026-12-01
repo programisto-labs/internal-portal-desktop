@@ -196,7 +196,19 @@ function buildApplicationMenuTemplate({ isMac, state, closeTab, closeWindow, ope
   ];
 }
 
+/**
+ * ⌘, (macOS) / Ctrl+, (ailleurs) : ouvrir les Réglages. Sous Windows et Linux, la fenêtre du portail est
+ * sans cadre : sans barre de menus, l'accélérateur de Fichier > Réglages… ne se déclenche pas, la fenêtre
+ * et les onglets web le lisent donc eux-mêmes (`before-input-event`).
+ */
+function isOpenSettingsShortcut(input, isMac) {
+  if (!input || input.type !== 'keyDown' || input.alt || input.shift) return false;
+  const mod = isMac ? input.meta && !input.control : input.control && !input.meta;
+  return Boolean(mod) && (input.key === ',' || input.code === 'Comma');
+}
+
 module.exports = {
+  isOpenSettingsShortcut,
   APP_MENU_COMMANDS,
   normalizeAppMenuState,
   buildWindowMenuItems,

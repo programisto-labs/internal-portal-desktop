@@ -78,7 +78,12 @@ const {
   isSpareWindowUsable,
   buildNewWindowBounds,
 } = require('./tab-windows');
-const { APP_MENU_COMMANDS, normalizeAppMenuState, buildApplicationMenuTemplate } = require('./app-menu');
+const {
+  APP_MENU_COMMANDS,
+  normalizeAppMenuState,
+  buildApplicationMenuTemplate,
+  isOpenSettingsShortcut,
+} = require('./app-menu');
 const { createTabModel, createWindowKey, MAIN_WINDOW_KEY } = require('./tab-model');
 const { createTabSessionStore } = require('./tab-session-store');
 const {
@@ -771,6 +776,9 @@ function adblockSettingsState() {
     sites: adblock.settings.listSites(),
   };
 }
+
+/** Sections des Réglages qu'une page du portail peut demander (`appSettings.open`). */
+const APP_SETTINGS_SECTIONS = new Set(['general', 'search', 'downloads', 'memory', 'drive', 'sites', 'adblock', 'updates']);
 
 function openSettings(section = 'general') {
   // VM mode: settings are forced, the shell lists them (« Gérée par Lasco »).
@@ -1524,6 +1532,7 @@ function tabManagerFor(win) {
       extensions: VM_MODE ? null : getExtensionsWiring().managerHooks(win),
       onCommandPalette: (target) => openShellCommandPalette(target || win),
       isPortalDocument: isPortalNavigationUrl,
+      onOpenSettings: VM_MODE ? null : () => openSettings('general'),
     });
   }
   return entry.tabManager;
@@ -2188,6 +2197,15 @@ function createWindow({
     mainWindowRef = win;
     mainWindowFullPace = false;
     scheduleTrayRefresh();
+  }
+  // Windows / Linux : fenêtre sans cadre, donc sans barre de menus ; Ctrl+, ouvre les Réglages ici.
+  if (process.platform !== 'darwin') {
+    win.webContents.on('before-input-event', (event, input) => {
+      if (isOpenSettingsShortcut(input, false)) {
+        event.preventDefault();
+        openSettings('general');
+      }
+    });
   }
   // A full page load (login, reload): moved tabs wait until the new page asks for them.
   win.webContents.on('did-navigate', () => tabAdoptQueue.reset(winId));
@@ -3925,6 +3943,13 @@ function registerWindowIPC() {
   });
 
   // Navigation privée (docs/private-browsing.md) : ouverte depuis le portail (menu ☰) ou une fenêtre privée.
+  // Menu ☰ du portail > « Réglages de Lasco… » (Windows et Linux : pas de barre de menus visible).
+  ipcMain.handle('app-settings-open', (event, section) => {
+    if (!downloadsSender(event)) return { ok: false, error: 'forbidden' };
+    if (VM_MODE) return { ok: false, error: 'unavailable' };
+    openSettings(APP_SETTINGS_SECTIONS.has(section) ? section : 'general');
+    return { ok: true };
+  });
   ipcMain.handle('private-window-open', (event) => {
     const win = BrowserWindow.fromWebContents(event.sender);
     // Cadre principal d'une fenêtre du portail, à l'origine du portail (même règle que les téléchargements).
