@@ -134,6 +134,26 @@ function mainWorldInstall() {
       chrome.identity = identity;
     }
   }
+
+  // `chrome.tabs` : méthode absente d'electron-chrome-extensions, gardées par son `...base`.
+  const tabsExtras = { captureVisibleTab: invoke('tabs.captureVisibleTab') };
+  let tabs = chrome.tabs;
+  if (!tabs || typeof tabs !== 'object') {
+    tabs = {};
+    try {
+      Object.defineProperty(chrome, 'tabs', { value: tabs, enumerable: true, configurable: true });
+    } catch (_) {
+      chrome.tabs = tabs;
+    }
+  }
+  for (const [name, fn] of Object.entries(tabsExtras)) {
+    if (typeof tabs[name] === 'function') continue;
+    try {
+      Object.defineProperty(tabs, name, { value: fn, enumerable: true, configurable: true, writable: true });
+    } catch (_) {
+      // Objet natif figé : laissé tel quel.
+    }
+  }
 }
 
 const isExtensionContext =
