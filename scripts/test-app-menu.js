@@ -142,3 +142,15 @@ describe('application menu « Présentation »', () => {
     assert.ok(menu.submenu.some((i) => i.role === 'togglefullscreen'));
   });
 });
+
+it('Ctrl+, opens the settings outside macOS, ⌘, on macOS', () => {
+  const { isOpenSettingsShortcut } = require('../src/app-menu');
+  const key = (extra) => ({ type: 'keyDown', key: ',', code: 'Comma', ...extra });
+  assert.equal(isOpenSettingsShortcut(key({ control: true }), false), true);
+  assert.equal(isOpenSettingsShortcut(key({ meta: true }), true), true);
+  assert.equal(isOpenSettingsShortcut(key({ meta: true }), false), false);
+  assert.equal(isOpenSettingsShortcut(key({ control: true, shift: true }), false), false);
+  assert.equal(isOpenSettingsShortcut(key({ control: true, alt: true }), false), false);
+  assert.equal(isOpenSettingsShortcut({ ...key({ control: true }), type: 'keyUp' }, false), false);
+  assert.equal(isOpenSettingsShortcut({ type: 'keyDown', key: 'a', control: true }, false), false);
+});

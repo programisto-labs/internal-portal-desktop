@@ -17,6 +17,7 @@ const {
 } = require('electron');
 const { sanitizeBrowserUrl } = require('./url');
 const { ensureSystemMediaAccess } = require('../media-permissions');
+const { isOpenSettingsShortcut } = require('../app-menu');
 const {
   createSitePermissionStore,
   installSitePermissions,
@@ -420,6 +421,8 @@ function createBrowserTabManager({
   onCommandPalette = null,
   // Vrai pour une page du portail chargée dans l'onglet : elle gère déjà ⌘K.
   isPortalDocument = null,
+  // Windows / Linux : Ctrl+, dans une page web ouvre les Réglages (pas de barre de menus).
+  onOpenSettings = null,
 }) {
   const browserPartition = privateMode ? assertInMemoryPartition(partition) : partition;
   // Fenêtre privée : zoom par site en mémoire, jamais écrit (docs/private-browsing.md).
@@ -1533,6 +1536,15 @@ function createBrowserTabManager({
       if (relayed) {
         event.preventDefault();
         forwardToPortalField(relayed);
+        return;
+      }
+      if (
+        typeof onOpenSettings === 'function' &&
+        process.platform !== 'darwin' &&
+        isOpenSettingsShortcut(input, false)
+      ) {
+        event.preventDefault();
+        onOpenSettings();
         return;
       }
       if (input.alt) return;
