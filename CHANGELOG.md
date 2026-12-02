@@ -1,5 +1,15 @@
 # Changelog
 
+## [2.16.3](https://github.com/programisto-labs/internal-portal-desktop/compare/v2.16.2...v2.16.3) (2026-12-02)
+
+
+### Corrections
+
+* **browser-tabs:** focus the web page when its tab is selected ([67bf7ec](https://github.com/programisto-labs/internal-portal-desktop/commit/67bf7ece80e427b8b619241bc88b52907d1b98cd))
+* **browser-tabs:** focus the web page when its tab is selected ([1d8c12a](https://github.com/programisto-labs/internal-portal-desktop/commit/1d8c12a8966b1d99f877c87dce1cb15434c9c4c5))
+* **pip:** l'incrustation d'un appel ne masque plus Lasco ([5589ee2](https://github.com/programisto-labs/internal-portal-desktop/commit/5589ee2ca43ec93ff6e81ec04afb817ab4e8c97e))
+* **pip:** l'incrustation d'un appel ne masque plus Lasco ([9fb0945](https://github.com/programisto-labs/internal-portal-desktop/commit/9fb0945d7d29aa766f2ec32d5c8a773e90c3be13))
+
 ## [2.16.2](https://github.com/programisto-labs/internal-portal-desktop/compare/v2.16.1...v2.16.2) (2026-12-02)
 
 
