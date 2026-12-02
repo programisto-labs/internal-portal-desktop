@@ -1753,7 +1753,7 @@ function makePortalWindowFloat(win, tab) {
   win.setMinimumSize(PORTAL_FLOAT_MIN_SIZE.width, PORTAL_FLOAT_MIN_SIZE.height);
   win.setAlwaysOnTop(true, 'floating');
   try {
-    win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+    win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
   } catch (_) {
     // Linux sans gestionnaire compatible.
   }

@@ -40,6 +40,8 @@ média ; une réunion quittée (Meet garde son adresse) n'est donc plus « en ap
 La vue de l'onglet (sa `WebContentsView`, jamais rechargée : l'appel continue) est déplacée dans une
 fenêtre sans cadre, toujours au premier plan (`floating`), sur tous les bureaux et au-dessus des apps en
 plein écran, 400 × 260 en bas à droite de l'écran de Lasco (taille et place retenues pendant la session).
+`setVisibleOnAllWorkspaces` toujours avec `skipTransformProcessType: true` : sinon macOS masque toutes les
+fenêtres de Lasco (et la fenêtre principale quitte son plein écran) à l'ouverture de l'incrustation.
 La page s'y met en page à cette taille (Meet affiche alors la personne qui parle). Une barre en bas :
 
 - nom de l'onglet et point vert « En appel » ;
