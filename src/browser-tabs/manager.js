@@ -227,6 +227,15 @@ function buildChromiumUserAgent(platform = process.platform, chromeVersion = pro
   return `Mozilla/5.0 (${platformToken}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${major}.0.0.0 Safari/537.36`;
 }
 
+/**
+ * La page d'un onglet web prend le focus à sa sélection : seulement si elle est affichée, sans menu
+ * de la coquille par-dessus, dans la fenêtre active (jamais voler le focus à une autre app), et pas
+ * pendant qu'un agent la pilote (la personne écrit dans le chat).
+ */
+function shouldFocusShownTab({ shown, overlayActive, windowFocused, agentControlled }) {
+  return Boolean(shown && !overlayActive && windowFocused && !agentControlled);
+}
+
 function buildAcceptLanguages(preferred) {
   const languages = (Array.isArray(preferred) ? preferred : []).filter(Boolean);
   return [...new Set(languages.length > 0 ? languages : ['fr-FR', 'fr', 'en-US', 'en'])].join(',');
@@ -2675,8 +2684,30 @@ function createBrowserTabManager({
     pushState(tabId);
     const shown = tabs.get(tabId);
     if (shown && !shown.view.webContents.isDestroyed()) notifyExtensions('onTabSelected', shown.view.webContents);
+    focusShownTab(tabId);
     if (leaving) void autoPictureInPicture(leaving, 'tab');
     return { ok: true, tabId };
+  }
+
+  /**
+   * Retour sur un onglet web : la page prend le focus, comme dans Chrome. Sans lui, une vue retirée
+   * puis remise dans la fenêtre reste souvent `visibilityState: 'hidden'` alors qu'elle est affichée
+   * (mesuré dans Electron 44) ; les protections anti-robots (Cloudflare Turnstile) y voient une page
+   * cachée qui reçoit la souris et redemandent la vérification à chaque changement d'onglet.
+   */
+  function focusShownTab(tabId) {
+    setImmediate(() => {
+      const entry = tabs.get(tabId);
+      if (!entry || entry.view.webContents.isDestroyed()) return;
+      const win = getMainWindow();
+      const focus = shouldFocusShownTab({
+        shown: viewsVisible && activeTabId === tabId,
+        overlayActive,
+        windowFocused: Boolean(win && !win.isDestroyed() && win.isFocused()),
+        agentControlled: agentControlled.has(tabId),
+      });
+      if (focus) entry.view.webContents.focus();
+    });
   }
 
   /**
@@ -3790,4 +3821,5 @@ module.exports = {
   isBlankDownloadTab,
   buildChromiumUserAgent,
   buildAcceptLanguages,
+  shouldFocusShownTab,
 };
