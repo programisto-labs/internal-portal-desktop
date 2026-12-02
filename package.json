@@ -42,7 +42,7 @@
     "@electron/osx-sign": "^2.7.2",
     "electron": "^45.5.0",
     "electron-builder": "^26.18.0",
-    "sharp": "^0.35.5"
+    "sharp": "^0.35.6"
   },
   "build": {
     "appId": "fr.lasco.desktop",
