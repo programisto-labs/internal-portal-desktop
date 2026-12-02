@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.16.1](https://github.com/programisto-labs/internal-portal-desktop/compare/v2.16.0...v2.16.1) (2026-12-02)
+
+
+### Corrections
+
+* refresh the embedded front from internal-portal main 39b846d4 ([#129](https://github.com/programisto-labs/internal-portal-desktop/issues/129)) ([0fe3efe](https://github.com/programisto-labs/internal-portal-desktop/commit/0fe3efe0358bc27a7fa43da4638dc7ea2f36e2b6))
+
 ## [2.16.0](https://github.com/programisto-labs/internal-portal-desktop/compare/v2.15.4...v2.16.0) (2026-12-01)
 
 
