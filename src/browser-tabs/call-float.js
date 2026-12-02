@@ -67,7 +67,10 @@ function createCallFloat({ view, parentWindow, onAction, onClosed }) {
   });
   win.setAlwaysOnTop(true, 'floating');
   try {
-    win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+    // skipTransformProcessType : sans lui, Electron fait passer Lasco en app « accessoire » (sans Dock) puis
+    // la remet au premier plan à chaque appel ; macOS masque alors toutes ses fenêtres, et la fenêtre
+    // principale en plein écran quitte son espace : Lasco semble fermé, seule l'incrustation reste.
+    win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
   } catch (_) {
     // Linux sans gestionnaire compatible.
   }

@@ -171,7 +171,7 @@ function createTrayController({
         spellcheck: false,
       },
     });
-    popover.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+    popover.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
     const wc = popover.webContents;
     wc.on('will-navigate', (e) => e.preventDefault());
     wc.setWindowOpenHandler(() => ({ action: 'deny' }));

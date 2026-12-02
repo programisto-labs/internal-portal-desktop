@@ -87,3 +87,13 @@ test('un onglet incrusté n’est jamais mis en veille', () => {
     'media',
   );
 });
+
+test('les fenêtres flottantes ne masquent jamais Lasco (pas de changement de type de processus)', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  for (const file of ['src/browser-tabs/call-float.js', 'src/main.js', 'src/tray/tray.js']) {
+    const source = fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
+    const calls = source.match(/setVisibleOnAllWorkspaces\(true,[^)]*\)/g) || [];
+    for (const call of calls) assert.match(call, /skipTransformProcessType: true/, `${file} : ${call}`);
+  }
+});
