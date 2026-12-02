@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.16.2](https://github.com/programisto-labs/internal-portal-desktop/compare/v2.16.1...v2.16.2) (2026-12-02)
+
+
+### Corrections
+
+* **deps-dev:** Bump sharp from 0.35.5 to 0.35.6 ([#128](https://github.com/programisto-labs/internal-portal-desktop/issues/128)) ([ed67eaa](https://github.com/programisto-labs/internal-portal-desktop/commit/ed67eaa39cd8bf5867eab5f8709103ad0a5855a9))
+
 ## [2.16.1](https://github.com/programisto-labs/internal-portal-desktop/compare/v2.16.0...v2.16.1) (2026-12-02)
 
 
