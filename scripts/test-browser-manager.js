@@ -9,6 +9,7 @@ const {
   isBlankDownloadTab,
   buildChromiumUserAgent,
   buildAcceptLanguages,
+  shouldFocusShownTab,
 } = require('../src/browser-tabs/manager');
 const { buildPageAgentScript } = require('../src/browser-tabs/agent-dom');
 
@@ -70,5 +71,25 @@ describe('tab opened only for a download', () => {
   it('stays when a page is shown or there is a page behind', () => {
     assert.equal(isBlankDownloadTab({ url: 'https://example.com/', canGoBack: false }), false);
     assert.equal(isBlankDownloadTab({ url: 'about:blank', canGoBack: true }), false);
+  });
+});
+
+describe('focus de la page à la sélection d’un onglet web', () => {
+  const base = { shown: true, overlayActive: false, windowFocused: true, agentControlled: false };
+
+  it('prend le focus, comme Chrome (sinon la page peut rester « hidden » : Cloudflare redemande la vérification)', () => {
+    assert.equal(shouldFocusShownTab(base), true);
+  });
+
+  it('jamais pour un onglet caché, sous un menu, dans une fenêtre inactive ou piloté par un agent', () => {
+    assert.equal(shouldFocusShownTab({ ...base, shown: false }), false);
+    assert.equal(shouldFocusShownTab({ ...base, overlayActive: true }), false);
+    assert.equal(shouldFocusShownTab({ ...base, windowFocused: false }), false);
+    assert.equal(shouldFocusShownTab({ ...base, agentControlled: true }), false);
+  });
+
+  it('branché sur la sélection', () => {
+    const source = require('fs').readFileSync(require('path').join(__dirname, '..', 'src', 'browser-tabs', 'manager.js'), 'utf8');
+    assert.match(source, /notifyExtensions\('onTabSelected', shown\.view\.webContents\);\n    focusShownTab\(tabId\);/);
   });
 });
