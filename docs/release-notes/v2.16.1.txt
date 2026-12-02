@@ -1,0 +1,1 @@
+Embedded front rebuilt from internal-portal main 39b846d4 (develop → main #2875, 2026-12-02): tabs keep /projects typed without the workspace in the current workspace instead of « Workspace not found », plus the latest portal fixes.
