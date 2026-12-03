@@ -18,6 +18,7 @@ const {
   HISTORY_WHEEL_CHANNEL,
 } = require('./browser-tabs/manager');
 const { captureFilename, captureVisible } = require('./browser-tabs/page-capture');
+const { THUMBNAIL_WIDTH, THUMBNAIL_JPEG_QUALITY } = require('./browser-tabs/tab-preview');
 const { pdfFilename } = require('./browser-tabs/page-pdf');
 const { createExtensionsWiring } = require('./extensions/wiring');
 const { PERMISSION_NAMES, siteOrigin } = require('./browser-tabs/site-permissions');
@@ -2813,30 +2814,59 @@ function registerWindowIPC() {
     return deliverCapture(shot, { target: p.target, url: shot && shot.url, title: shot && shot.title, source: 'web' });
   });
   // Page du portail (iframe de l'onglet) : partie visible, découpée dans la fenêtre elle-même.
+  /** Cadre envoyé par la page (pixels CSS) → points de la fenêtre, borné à la fenêtre. */
+  function portalCaptureRect(win, r) {
+    if (!r || typeof r !== 'object') return null;
+    const [cw, ch] = win.getContentSize();
+    // Le cadre est en pixels CSS de la page ; `capturePage` attend des points de la fenêtre.
+    const zoom = win.webContents.getZoomFactor() || 1;
+    const rect = {
+      x: Math.max(0, Math.round((Number(r.x) || 0) * zoom)),
+      y: Math.max(0, Math.round((Number(r.y) || 0) * zoom)),
+      width: Math.floor((Number(r.width) || 0) * zoom),
+      height: Math.floor((Number(r.height) || 0) * zoom),
+    };
+    rect.width = Math.min(rect.width, cw - rect.x);
+    rect.height = Math.min(rect.height, ch - rect.y);
+    return rect.width > 0 && rect.height > 0 ? rect : 'invalid';
+  }
+
   ipcMain.handle('browser-portal-capture-save', async (event, payload) => {
     if (!downloadsSender(event)) return { ok: false, error: 'forbidden' };
     const win = BrowserWindow.fromWebContents(event.sender);
     const p = payload && typeof payload === 'object' ? payload : {};
-    const r = p.rect && typeof p.rect === 'object' ? p.rect : null;
-    const [cw, ch] = win.getContentSize();
-    // Le cadre est en pixels CSS de la page ; `capturePage` attend des points de la fenêtre.
-    const zoom = win.webContents.getZoomFactor() || 1;
-    const rect = r
-      ? {
-          x: Math.max(0, Math.round((Number(r.x) || 0) * zoom)),
-          y: Math.max(0, Math.round((Number(r.y) || 0) * zoom)),
-          width: Math.floor((Number(r.width) || 0) * zoom),
-          height: Math.floor((Number(r.height) || 0) * zoom),
-        }
-      : null;
-    if (rect) {
-      rect.width = Math.min(rect.width, cw - rect.x);
-      rect.height = Math.min(rect.height, ch - rect.y);
-      if (rect.width <= 0 || rect.height <= 0) return { ok: false, error: 'invalid-rect' };
-    }
+    const rect = portalCaptureRect(win, p.rect);
+    if (rect === 'invalid') return { ok: false, error: 'invalid-rect' };
     const shot = await captureVisible(win.webContents, rect || undefined);
     const title = typeof p.title === 'string' ? p.title.slice(0, 120) : '';
     return deliverCapture(shot, { target: p.target, url: '', title, source: 'portal' });
+  });
+
+  // Miniature d'une page du portail pour l'aperçu au survol des onglets (docs/tab-preview.md) : partie
+  // de la fenêtre où l'onglet est affiché, rendue à la page qui la demande, jamais enregistrée.
+  ipcMain.handle('browser-portal-preview-capture', async (event, payload) => {
+    if (!downloadsSender(event)) return { ok: false, error: 'forbidden' };
+    const win = BrowserWindow.fromWebContents(event.sender);
+    const p = payload && typeof payload === 'object' ? payload : {};
+    const rect = portalCaptureRect(win, p.rect);
+    if (!rect || rect === 'invalid') return { ok: false, error: 'invalid-rect' };
+    try {
+      const image = await win.webContents.capturePage(rect);
+      if (image.isEmpty()) return { ok: false, error: 'empty-capture' };
+      const output = image.getSize().width > THUMBNAIL_WIDTH ? image.resize({ width: THUMBNAIL_WIDTH, quality: 'good' }) : image;
+      const size = output.getSize();
+      return {
+        ok: true,
+        thumbnail: {
+          dataUrl: `data:image/jpeg;base64,${output.toJPEG(THUMBNAIL_JPEG_QUALITY).toString('base64')}`,
+          width: size.width,
+          height: size.height,
+          capturedAt: Date.now(),
+        },
+      };
+    } catch (_) {
+      return { ok: false, error: 'capture-failed' };
+    }
   });
 
   // --- Enregistrer en PDF (docs/zoom-and-pdf.md) : même fenêtres que les téléchargements ---
@@ -3812,6 +3842,7 @@ function registerWindowIPC() {
     'browser-tab-print': 'print',
     'browser-tab-capture': 'capture',
     'browser-tab-copy-screenshot': 'copyScreenshot',
+    'browser-tab-preview': 'preview',
     'browser-tab-open-external': 'openExternal',
     'browser-tab-open-devtools': 'openDevTools',
     'browser-tab-clear-data': 'clearBrowsingData',

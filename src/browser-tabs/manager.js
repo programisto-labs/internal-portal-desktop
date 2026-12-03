@@ -84,6 +84,13 @@ const {
   ensureHistoryGesturePreload,
 } = require('./history-gesture');
 const { capturePageImage } = require('./page-capture');
+const {
+  THUMBNAIL_WIDTH,
+  THUMBNAIL_JPEG_QUALITY,
+  createThumbnailCache,
+  processMemoryBytes,
+  thumbnailForUrl,
+} = require('./tab-preview');
 const { isPinnedCrossSiteNavigation, normalizePinnedUrl } = require('./pinned');
 const { createSiteZoomStore, nextZoomFactor, zoomSiteOf } = require('./site-zoom');
 const {
@@ -1393,7 +1400,10 @@ function createBrowserTabManager({
       pushState(tabId);
     });
     wc.on('did-start-loading', () => pushState(tabId));
-    wc.on('did-stop-loading', () => pushState(tabId));
+    wc.on('did-stop-loading', () => {
+      pushState(tabId);
+      if (isShownTab(tabId)) scheduleThumbnail(tabId);
+    });
     wc.on('did-finish-load', () => {
       if (isCurrentTabView(tabs, tabId, view)) void discoverSearchEngine(tabId, wc);
     });
@@ -2689,6 +2699,7 @@ function createBrowserTabManager({
       }
     }
     pushState(tabId);
+    scheduleThumbnail(tabId);
     const shown = tabs.get(tabId);
     if (shown && !shown.view.webContents.isDestroyed()) notifyExtensions('onTabSelected', shown.view.webContents);
     focusShownTab(tabId);
@@ -2753,6 +2764,7 @@ function createBrowserTabManager({
   }
 
   function close({ tabId }) {
+    forgetThumbnail(tabId);
     sleepingTabs.delete(tabId);
     pinnedTabs.delete(tabId);
     if (!tabs.has(tabId)) return { ok: true, tabId };
@@ -3086,6 +3098,82 @@ function createBrowserTabManager({
       width: size.width,
       height: size.height,
     };
+  }
+
+  // Aperçu au survol de la barre d'onglets (docs/tab-preview.md) : miniature prise quand l'onglet est
+  // affiché, gardée ensuite (un onglet caché n'est plus rendu), même pendant la veille.
+  const thumbnails = createThumbnailCache();
+  const thumbnailTimers = new Map();
+
+  function isShownTab(tabId) {
+    return Boolean(viewsVisible && activeTabId === tabId && tabs.has(tabId));
+  }
+
+  async function refreshThumbnail(tabId) {
+    const entry = liveEntry(tabId);
+    if (!entry || !isShownTab(tabId)) return null;
+    const wc = entry.view.webContents;
+    const url = wc.getURL();
+    const previous = thumbnails.get(tabId);
+    if (previous && previous.url === url && Date.now() - previous.capturedAt < 1500) return previous;
+    try {
+      const image = await wc.capturePage(undefined, { stayHidden: true });
+      if (image.isEmpty() || wc.isDestroyed()) return previous;
+      const output = image.getSize().width > THUMBNAIL_WIDTH ? image.resize({ width: THUMBNAIL_WIDTH, quality: 'good' }) : image;
+      const size = output.getSize();
+      const shot = {
+        dataUrl: `data:image/jpeg;base64,${output.toJPEG(THUMBNAIL_JPEG_QUALITY).toString('base64')}`,
+        width: size.width,
+        height: size.height,
+        capturedAt: Date.now(),
+        url,
+      };
+      thumbnails.set(tabId, shot);
+      return shot;
+    } catch (_) {
+      return previous;
+    }
+  }
+
+  /** Fin de chargement de l'onglet affiché : miniature un peu plus tard (images, polices). */
+  function scheduleThumbnail(tabId) {
+    clearTimeout(thumbnailTimers.get(tabId));
+    thumbnailTimers.set(
+      tabId,
+      setTimeout(() => {
+        thumbnailTimers.delete(tabId);
+        void refreshThumbnail(tabId);
+      }, 900),
+    );
+  }
+
+  function forgetThumbnail(tabId) {
+    clearTimeout(thumbnailTimers.get(tabId));
+    thumbnailTimers.delete(tabId);
+    thumbnails.delete(tabId);
+  }
+
+  /**
+   * `{ tabId, refresh? }` → `{ ok, thumbnail, memoryBytes, sleeping }`. `refresh` (onglet affiché) :
+   * nouvelle miniature, demandée quand le pointeur arrive sur la barre d'onglets, juste avant d'en choisir
+   * un autre. Onglet en veille : dernière miniature, pas de mémoire.
+   */
+  async function preview({ tabId, refresh } = {}) {
+    if (typeof tabId !== 'string' || !tabId) return { ok: false, error: 'unknown-tab' };
+    const entry = liveEntry(tabId);
+    const slept = sleepingTabs.get(tabId);
+    if (!entry && !slept) return { ok: false, error: 'unknown-tab' };
+    if (entry && refresh) await refreshThumbnail(tabId);
+    const url = entry ? entry.view.webContents.getURL() : slept.url;
+    let memoryBytes = null;
+    if (entry) {
+      try {
+        memoryBytes = processMemoryBytes(app.getAppMetrics(), entry.view.webContents.getOSProcessId());
+      } catch (_) {
+        memoryBytes = null;
+      }
+    }
+    return { ok: true, tabId, thumbnail: thumbnailForUrl(thumbnails.get(tabId), url), memoryBytes, sleeping: !entry };
   }
 
   async function capture({ tabId, maxWidth, quality }) {
@@ -3728,6 +3816,7 @@ function createBrowserTabManager({
     renderPdf,
     setPdfReady,
     capture,
+    preview,
     copyScreenshot,
     captureImage,
     setCaptureReady,
