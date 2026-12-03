@@ -9,6 +9,7 @@
  * - ⌘⌥1–9 (macOS) / Ctrl+Maj+1–9 : agent N de la colonne ;
  * - ⌘D favori, ⌘Y historique, ⌘/ liste des raccourcis ;
  * - ⌘⇧A / Ctrl+Maj+A : rechercher dans les onglets (comme Chrome).
+ * - ⌃⌘P (macOS) / Ctrl+Alt+P : incruster l'onglet (docs/tab-preview.md, pas ⌘⇧P, palette des pages comme vscode.dev).
  * La touche physique (`input.code`) compte : sur un clavier AZERTY, ⌘1 donne `key` = « & ».
  *
  * ⌘K / Ctrl+K n'est pas dans cette liste : la coquille l'ouvre déjà (`search-module` sur
@@ -47,6 +48,8 @@ function resolveRelayedShellShortcut(input, isMac) {
     }
   }
   if (key === 'tab' && control && !meta && !alt) return shift ? 'previous-tab' : 'next-tab';
+  const pipCombo = isMac ? meta && control && !alt : control && alt && !meta;
+  if (pipCombo && !shift && (input.code === 'KeyP' || key === 'p')) return 'picture-in-picture';
   if (!mod) return null;
   if (alt && !shift) {
     if (key === 'arrowright') return 'next-tab';

@@ -118,6 +118,10 @@ test('⌘K ignores repeats, Shift and Alt, and picks the shell message', () => {
 
 test('relays the tab search (⌘⇧A / Ctrl+Shift+A), not ⌘A (select all)', () => {
   assert.equal(mac({ key: 'a', code: 'KeyA', meta: true, shift: true }), 'search-tabs');
+  assert.equal(mac({ key: 'p', code: 'KeyP', meta: true, control: true }), 'picture-in-picture');
+  assert.equal(win({ key: 'p', code: 'KeyP', control: true, alt: true }), 'picture-in-picture');
+  assert.equal(mac({ key: 'p', code: 'KeyP', meta: true, shift: true }), null);
+  assert.equal(mac({ key: 'p', code: 'KeyP', meta: true }), null);
   assert.equal(mac({ key: 'A', code: 'KeyA', meta: true, shift: true }), 'search-tabs');
   assert.equal(win({ key: 'A', code: 'KeyA', control: true, shift: true }), 'search-tabs');
   assert.equal(mac({ key: 'a', meta: true }), null);
