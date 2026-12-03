@@ -1,5 +1,19 @@
 # Changelog
 
+## [2.18.0](https://github.com/programisto-labs/internal-portal-desktop/compare/v2.17.1...v2.18.0) (2026-12-03)
+
+
+### Nouveautés
+
+* **bridge:** version du système et architecture pour l'analytics du portail ([#146](https://github.com/programisto-labs/internal-portal-desktop/issues/146)) ([6db4fea](https://github.com/programisto-labs/internal-portal-desktop/commit/6db4feaf114b72f3714805d881ce47f2e2fcdc7b))
+
+
+### Corrections
+
+* **bundled-front:** relayer les réponses de l'API en flux ([#145](https://github.com/programisto-labs/internal-portal-desktop/issues/145)) ([4996a74](https://github.com/programisto-labs/internal-portal-desktop/commit/4996a74ebbd1505de6a6d704fbc71d15d8a749b0))
+* **code-harness:** lister les fichiers commités par le harnais ([3ff1468](https://github.com/programisto-labs/internal-portal-desktop/commit/3ff146877017b19cca9ff83c2e194657eb4ffdd9))
+* **code-harness:** lister les fichiers commités par le harnais ([60ddbe5](https://github.com/programisto-labs/internal-portal-desktop/commit/60ddbe5bb44e637f96563bdc6d012c78958799d2))
+
 ## [2.17.1](https://github.com/programisto-labs/internal-portal-desktop/compare/v2.17.0...v2.17.1) (2026-12-03)
 
 
