@@ -20,11 +20,37 @@ function profileIdForPartition(partition) {
 }
 const CHANGE_CHANNEL = 'browser-extensions-changed';
 
+/**
+ * La bibliothèque rappelle `selectTab` à chaque changement d'onglet actif, y compris quand c'est Lasco
+ * qui le lui annonce (`onTabSelected`, onglet créé). Relayer ce rappel au portail renvoyait au portail
+ * la sélection qu'il venait de faire : deux sélections rapprochées (connexion Stripe : fenêtre ouverte
+ * puis retour à l'onglet) se renvoyaient leurs échos à l'infini, l'onglet actif basculait ~200 fois
+ * par seconde. Seul un changement demandé par une extension (`chrome.tabs.update({ active })`) est relayé.
+ */
+function createSelectionEchoGuard() {
+  let depth = 0;
+  return {
+    /** Lasco annonce un changement à la bibliothèque : ses rappels de sélection sont des échos. */
+    fromLasco(fn) {
+      depth += 1;
+      try {
+        return fn();
+      } finally {
+        depth -= 1;
+      }
+    },
+    get echoing() {
+      return depth > 0;
+    },
+  };
+}
+
 function createExtensionsWiring({ electron, userDataDir, chromeVersion, portalWindows, isProtectedUrl, protectedOrigins }) {
   const { BrowserWindow, ipcMain } = electron;
   const service = getExtensionsService({ electron, userDataDir, chromeVersion, isProtectedUrl, protectedOrigins });
   /** Fenêtres ouvertes par `chrome.windows.create({ type: 'popup' })`. */
   const extensionWindows = new Set();
+  const selection = createSelectionEchoGuard();
 
   function managers() {
     const out = [];
@@ -121,7 +147,11 @@ function createExtensionsWiring({ electron, userDataDir, chromeVersion, portalWi
 
   const sessionHooks = {
     createTab: openTab,
-    selectTab: (webContents) => tabAction(webContents, 'activate'),
+    // `chrome.tabs.update({ active: true })` d'une extension ; jamais l'écho d'une sélection de Lasco.
+    selectTab: (webContents) => {
+      if (selection.echoing) return;
+      tabAction(webContents, 'activate');
+    },
     // `chrome.tabs.remove` d'une extension. Aussi rappelé quand la bibliothèque oublie un onglet
     // fermé par Lasco ou par la page : ignoré, sinon la coquille recevrait une fermeture en double.
     removeTab: (webContents) => {
@@ -147,8 +177,10 @@ function createExtensionsWiring({ electron, userDataDir, chromeVersion, portalWi
     return {
       onSession: (browserSession, { partition } = {}) =>
         service.attachSession(browserSession, { profileId: profileIdForPartition(partition), hooks: sessionHooks }),
-      onTabCreated: (webContents) => service.addTab(webContents.session, webContents, win),
-      onTabSelected: (webContents) => service.selectTab(webContents.session, webContents),
+      // `addTab` rend aussi l'onglet actif chez la bibliothèque : sans garde, un onglet ouvert en
+      // arrière-plan passait au premier plan.
+      onTabCreated: (webContents) => selection.fromLasco(() => service.addTab(webContents.session, webContents, win)),
+      onTabSelected: (webContents) => selection.fromLasco(() => service.selectTab(webContents.session, webContents)),
       onTabDestroyed: (webContents) => {
         closedByLasco.add(webContents);
         service.removeTab(webContents.session, webContents);
@@ -220,4 +252,4 @@ function createExtensionsWiring({ electron, userDataDir, chromeVersion, portalWi
   return { service, managerHooks, registerIpc, extensionWindows };
 }
 
-module.exports = { createExtensionsWiring, profileIdForPartition, CHANGE_CHANNEL };
+module.exports = { createExtensionsWiring, createSelectionEchoGuard, profileIdForPartition, CHANGE_CHANNEL };

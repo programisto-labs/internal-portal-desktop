@@ -38,6 +38,8 @@ les fenêtres de l'application, ni le bouton d'action, ni `declarativeNetRequest
 | `chrome.identity` | **maison**, partiel | `launchWebAuthFlow` et `getRedirectURL` (fenêtre de connexion, retour sur `https://<id>.chromiumapp.org/`). `getAuthToken` (compte Google du navigateur) : impossible hors Chrome, erreur explicite. |
 | Barre d'outils, popups, gestion | **coquille du portail** + pont `lascoDesktop.browserExtensions` | La barre d'outils est dans la coquille (React) : on ne reprend pas `<browser-action-list>` (protocole `crx://` à ouvrir dans `persist:portal`). Desktop envoie l'état (icônes en data URL, badge, titre) ; la popup est une fenêtre native ancrée sous le bouton. |
 
+Le rappel `selectTab` de la bibliothèque n'est relayé au portail que pour une demande d'extension (`chrome.tabs.update({ active: true })`) : quand Lasco annonce lui-même une sélection ou un onglet créé, la bibliothèque rappelle aussi `selectTab`, et relayer cet écho faisait basculer l'onglet actif en boucle (`createSelectionEchoGuard`, `src/extensions/wiring.js`).
+
 ### Limite d'Electron : un seul écouteur `webRequest` par session
 
 La session des onglets web a déjà des écouteurs (`onBeforeRequest` du bloqueur, en-têtes du client) :
