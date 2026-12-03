@@ -29,7 +29,7 @@ function matchProxy(pathname) {
   return null;
 }
 
-/** Office engines are not in the client build. The API reads them from S3. */
+/** Office engines are not in the client build. The portal origin serves them (not the public API). */
 function isArtcraftPath(pathname) {
   return pathname === '/artcraft' || pathname.startsWith('/artcraft/');
 }

@@ -44,14 +44,23 @@ function storageHostsFromConfig(config = {}) {
   return [...hosts];
 }
 
-function storageConfigFromEnv(env = {}) {
-  return {
+/** Bucket of the production portal. A packaged app gets no storage env, so it needs a default. */
+const PRODUCTION_STORAGE = Object.freeze({ bucket: 'pgmsto-internal-portal-production', region: 'eu-west-3' });
+
+function storageConfigFromEnv(env = {}, options = {}) {
+  const config = {
     bucket: env.LASCO_STORAGE_BUCKET || env.S3_BUCKET || env.AWS_S3_BUCKET || '',
     region: env.LASCO_STORAGE_REGION || env.AWS_REGION || '',
     endpoint: env.LASCO_STORAGE_ENDPOINT || env.S3_ENDPOINT || '',
     hosts: env.LASCO_STORAGE_HOSTS || '',
     apiBase: env.LASCO_API_BASE_URL || '',
   };
+  // Without it, every signed S3 read from app:// fails CORS (previews, ArtCraft, PDF viewer).
+  if (!options.isDev && !config.bucket && !config.endpoint && !config.hosts) {
+    config.bucket = PRODUCTION_STORAGE.bucket;
+    config.region = PRODUCTION_STORAGE.region;
+  }
+  return config;
 }
 
 function requestHeaderNames(requestHeaders) {
@@ -119,6 +128,7 @@ function applyStorageCorsHeaders(responseHeaders, patch) {
 
 module.exports = {
   ALLOWED_METHODS,
+  PRODUCTION_STORAGE,
   storageHostsFromConfig,
   storageConfigFromEnv,
   storageCorsPatch,
