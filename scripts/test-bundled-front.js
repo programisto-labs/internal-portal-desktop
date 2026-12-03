@@ -203,6 +203,32 @@ describe('bundled front protocol', () => {
     assert.equal(notModified.status, 204);
   });
 
+  it('streams the API response instead of buffering it (agent chat SSE)', async () => {
+    let push;
+    const upstreamBody = new ReadableStream({
+      start(controller) {
+        push = controller;
+      },
+    });
+    const handle = handler(async () => new Response(upstreamBody, {
+      status: 200,
+      headers: { 'content-type': 'text/event-stream', 'content-length': '999' },
+    }));
+    const response = await handle(new Request(`${APP_ORIGIN}/__proxy_api/portal-agent/agent/conversations/c1/messages`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ stream: true }),
+    }));
+    assert.equal(response.headers.get('content-length'), null);
+    const reader = response.body.getReader();
+    // Premier événement lisible alors que l'API n'a pas fini sa réponse.
+    push.enqueue(new TextEncoder().encode('data: {"type":"client_tool_call","callId":"x"}\n\n'));
+    const first = await reader.read();
+    assert.match(new TextDecoder().decode(first.value), /client_tool_call/);
+    push.close();
+    assert.equal((await reader.read()).done, true);
+  });
+
   it('returns 502 when the API cannot be reached', async () => {
     const handle = handler(async () => {
       throw new Error('down');
