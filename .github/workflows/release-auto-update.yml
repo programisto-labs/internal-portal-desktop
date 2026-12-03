@@ -22,6 +22,10 @@ on:
         description: "Tag to build and publish (e.g. v2.11.0)"
         required: true
         type: string
+      portal_ref:
+        description: "internal-portal ref whose front is embedded (default: main)"
+        required: false
+        type: string
 
 permissions:
   contents: write
@@ -280,7 +284,7 @@ jobs:
   # upload to an existing release, so check the assets here instead of trusting the build steps.
   finalize:
     name: Publish the release
-    needs: [publish-macos, publish-windows, publish-linux]
+    needs: [bundle-front, publish-macos, publish-windows, publish-linux]
     runs-on: ubuntu-latest
     steps:
       - name: Check assets and publish the release
@@ -295,4 +299,12 @@ jobs:
           grep -q -- "-arm64-mac\.zip$" <<<"$assets" || { echo "::error::Apple Silicon zip missing."; exit 1; }
           grep -q -- "\.exe$" <<<"$assets" || { echo "::error::Windows installer missing."; exit 1; }
           grep -q -- "\.deb\.sha256$" <<<"$assets" || { echo "::error::.deb checksum missing."; exit 1; }
+          # Embedded front commit, read back by portal-front-release.yml to know whether
+          # internal-portal main has moved since the latest release.
+          front_sha="${{ needs.bundle-front.outputs.front_sha }}"
+          if [ -n "$front_sha" ]; then
+            notes="$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json body --jq .body | sed '/^<!-- portal-front-sha: .* -->$/d')"
+            printf '%s\n\n<!-- portal-front-sha: %s -->\n' "$notes" "$front_sha" > release-notes.md
+            gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --notes-file release-notes.md
+          fi
           gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest
