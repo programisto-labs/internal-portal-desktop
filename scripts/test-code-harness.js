@@ -7,7 +7,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { HARNESSES, parseHarnessLine, loginMessageFromStderr } = require('../src/code-harness/harnesses');
-const { createHarnessRunner } = require('../src/code-harness/runner');
+const { createHarnessRunner, changedFiles, headCommit } = require('../src/code-harness/runner');
 const { createRunHistory } = require('../src/code-harness/history');
 const { resolveHarnessCommand } = require('../src/code-harness/command');
 const { createHarnessPermissions, PERMISSION_TOOL } = require('../src/code-harness/permissions');
@@ -131,6 +131,7 @@ describe('harnais de code : exécutions', () => {
         return child;
       },
       listFiles: async () => [{ status: 'M', path: 'src/a.ts' }],
+      readHead: async () => null,
       checkAuth: async () => ({ state: 'ok' }),
       probeFlags: async () => null,
       ...overrides,
@@ -465,6 +466,7 @@ describe('harnais de code : cartes gardées après un redémarrage', () => {
       emit: () => undefined,
       checkAuth: async () => ({ state: 'ok' }),
       listFiles: async () => [],
+      readHead: async () => null,
       spawnImpl: () => (child = fakeChild()),
       history,
     });
@@ -853,5 +855,61 @@ describe('harnais de code : commandes en lecture seule', () => {
     fs.symlinkSync(os.tmpdir(), path.join(root, 'out-link'));
     assert.equal(ro('ls out-link'), false);
     assert.equal(ro('cd out-link'), false);
+  });
+});
+
+describe('fichiers changés par une exécution', () => {
+  const env = {
+    ...process.env,
+    GIT_AUTHOR_NAME: 'T',
+    GIT_AUTHOR_EMAIL: 't@example.com',
+    GIT_COMMITTER_NAME: 'T',
+    GIT_COMMITTER_EMAIL: 't@example.com',
+    GIT_CONFIG_NOSYSTEM: '1',
+  };
+  const git = (cwd, ...args) => require('child_process').execFileSync('git', ['-C', cwd, ...args], { env });
+
+  it('lus contre le commit de départ : fichiers commités par le harnais, modifiés et non suivis', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-files-'));
+    try {
+      git(root, 'init', '-q', '-b', 'main');
+      fs.writeFileSync(path.join(root, 'a.txt'), 'a');
+      git(root, 'add', '-A');
+      git(root, 'commit', '-qm', 'init');
+      const base = await headCommit(root, env);
+      assert.match(base, /^[a-f0-9]{40}$/);
+      // Le harnais commite un fichier, en modifie un autre sans commiter, en crée un troisième.
+      fs.writeFileSync(path.join(root, 'b.txt'), 'b');
+      git(root, 'add', 'b.txt');
+      git(root, 'commit', '-qm', 'harness');
+      fs.writeFileSync(path.join(root, 'a.txt'), 'a2');
+      fs.writeFileSync(path.join(root, 'c.txt'), 'c');
+      const files = await changedFiles(root, env, base);
+      assert.deepEqual(
+        files.sort((x, y) => x.path.localeCompare(y.path)),
+        [
+          { status: 'M', path: 'a.txt' },
+          { status: 'A', path: 'b.txt' },
+          { status: '??', path: 'c.txt' },
+        ]
+      );
+      // Sans commit de départ (dépôt vide au lancement) : état de la copie de travail.
+      assert.deepEqual(await changedFiles(root, env, null), [
+        { status: 'M', path: 'a.txt' },
+        { status: '??', path: 'c.txt' },
+      ]);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('dépôt sans commit : pas de commit de départ', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-files-'));
+    try {
+      git(root, 'init', '-q');
+      assert.equal(await headCommit(root, env), null);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   });
 });
