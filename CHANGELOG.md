@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.17.1](https://github.com/programisto-labs/internal-portal-desktop/compare/v2.17.0...v2.17.1) (2026-12-03)
+
+
+### Corrections
+
+* **bundled-front:** charger ArtCraft depuis le portail et autoriser le bucket S3 de prod ([#144](https://github.com/programisto-labs/internal-portal-desktop/issues/144)) ([dcea731](https://github.com/programisto-labs/internal-portal-desktop/commit/dcea7318ae5dca9a113c87f48a0d476ca8310257))
+* **extensions:** ne plus renvoyer au portail l'écho des sélections d'onglet ([#142](https://github.com/programisto-labs/internal-portal-desktop/issues/142)) ([8d2fb38](https://github.com/programisto-labs/internal-portal-desktop/commit/8d2fb38f4567f21bd57b72d44fde9d28fa141040))
+
 ## [2.17.0](https://github.com/programisto-labs/internal-portal-desktop/compare/v2.16.6...v2.17.0) (2026-12-03)
 
 
