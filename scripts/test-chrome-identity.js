@@ -8,6 +8,9 @@ const {
   buildUserAgentMetadata,
   buildClientHintHeaders,
   createClientHintPolicy,
+  isCloudflareChallengeUrl,
+  electronUserAgent,
+  cloudflareChallengeHeaders,
   CHROME_OBJECT_SCRIPT,
   PASSKEY_FALLBACK_SCRIPT,
 } = require('../src/browser-tabs/chrome-identity');
@@ -116,5 +119,41 @@ describe('client hints like Chrome (Accept-CH / Critical-CH)', () => {
     assert.equal(headers['Sec-CH-UA'], undefined);
     assert.match(headers['sec-ch-ua'], /Google Chrome/);
     assert.equal(headers.Accept, '*/*');
+  });
+});
+
+describe('Cloudflare Turnstile sees an honest Electron (error 600010)', () => {
+  const chromeUa = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36';
+
+  it('adds the Electron token before Safari, once', () => {
+    assert.equal(
+      electronUserAgent(chromeUa, '45.5.0'),
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Electron/45.5.0 Safari/537.36',
+    );
+    assert.equal(electronUserAgent(electronUserAgent(chromeUa, '45.5.0'), '45.5.0'), electronUserAgent(chromeUa, '45.5.0'));
+    assert.equal(electronUserAgent('Custom', '45.5.0'), 'Custom Electron/45.5.0');
+  });
+
+  it('only matches challenges.cloudflare.com', () => {
+    assert.equal(isCloudflareChallengeUrl('https://challenges.cloudflare.com/turnstile/v0/api.js'), true);
+    assert.equal(isCloudflareChallengeUrl('https://CHALLENGES.cloudflare.com/cdn-cgi/challenge-platform/x'), true);
+    assert.equal(isCloudflareChallengeUrl('https://challenges.cloudflare.com.evil.test/'), false);
+    assert.equal(isCloudflareChallengeUrl('https://lahorde.tech/cdn-cgi/challenge-platform/x'), false);
+    assert.equal(isCloudflareChallengeUrl('https://accounts.google.com/'), false);
+  });
+
+  it('rewrites the user agent and drops client hints for Turnstile only', () => {
+    const headers = {
+      'User-Agent': chromeUa,
+      'sec-ch-ua': '"Google Chrome";v="156"',
+      'Sec-CH-UA-Platform': '"macOS"',
+      'sec-ch-ua-full-version-list': '"Google Chrome";v="156.0.1.2"',
+      Accept: '*/*',
+    };
+    const out = cloudflareChallengeHeaders('https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/b/orchestrate', headers, chromeUa, '45.5.0');
+    assert.match(out['User-Agent'], /Electron\//);
+    assert.equal(out.Accept, '*/*');
+    assert.deepEqual(Object.keys(out).filter((k) => /^sec-ch-ua/i.test(k)), []);
+    assert.equal(cloudflareChallengeHeaders('https://accounts.google.com/signin', headers, chromeUa), null);
   });
 });

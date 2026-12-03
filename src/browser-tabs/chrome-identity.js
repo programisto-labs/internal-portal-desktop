@@ -303,6 +303,49 @@ function installClientHintHeaders(browserSession, policy = createClientHintPolic
   return policy;
 }
 
+/**
+ * Cloudflare Turnstile (`challenges.cloudflare.com`) reconnaît Electron derrière l'identité
+ * Chrome et refuse le jeton (erreur 600010 : formulaires « envoi non validé »). Il accepte en
+ * revanche un Electron qui se présente comme tel. Ses requêtes partent donc avec l'agent
+ * utilisateur d'Electron et sans `Sec-CH-UA*` (comme Electron seul) ; les pages, Google
+ * compris, gardent l'identité Chrome. Le jeton de Turnstile n'est pas lié à l'agent
+ * utilisateur : le site le vérifie auprès de Cloudflare.
+ */
+const CLOUDFLARE_CHALLENGE_ORIGIN = 'https://challenges.cloudflare.com/';
+
+function isCloudflareChallengeUrl(url) {
+  return typeof url === 'string' && url.toLowerCase().startsWith(CLOUDFLARE_CHALLENGE_ORIGIN);
+}
+
+/** Agent utilisateur de la page, avec le jeton `Electron/x.y.z` qu'Electron ajoute de lui-même. */
+function electronUserAgent(userAgent, electronVersion = process.versions.electron) {
+  const ua = String(userAgent || '');
+  if (!electronVersion || /\bElectron\//.test(ua)) return ua;
+  const token = `Electron/${electronVersion}`;
+  return / Safari\/[\d.]+$/.test(ua) ? ua.replace(/ (Safari\/[\d.]+)$/, ` ${token} $1`) : `${ua} ${token}`;
+}
+
+/** En-têtes d'une requête vers Turnstile ; `null` pour toute autre adresse (inchangée). */
+function cloudflareChallengeHeaders(url, requestHeaders, userAgent, electronVersion = process.versions.electron) {
+  if (!isCloudflareChallengeUrl(url)) return null;
+  const headers = {};
+  for (const [key, value] of Object.entries(requestHeaders || {})) {
+    const lower = key.toLowerCase();
+    if (lower === 'user-agent' || lower.startsWith('sec-ch-ua')) continue;
+    headers[key] = value;
+  }
+  headers['User-Agent'] = electronUserAgent(userAgent, electronVersion);
+  return headers;
+}
+
+/** À inscrire après `installClientHintHeaders` : retire les indices qu'il vient d'ajouter. */
+function installCloudflareChallengeHeaders(browserSession, userAgent) {
+  webRequestHub(browserSession).add('onBeforeSendHeaders', (details, callback) => {
+    const requestHeaders = cloudflareChallengeHeaders(details.url, details.requestHeaders, userAgent);
+    callback(requestHeaders ? { requestHeaders } : {});
+  }, { urls: ['https://*/*'] });
+}
+
 /** `Emulation.setUserAgentOverride` de l'identité Chrome de bureau (aussi rendue après le mode responsive). */
 function chromeUserAgentOverride(userAgent) {
   const info = platformInfo();
@@ -340,6 +383,10 @@ module.exports = {
   parseHintList,
   formatBrandsHeader,
   installClientHintHeaders,
+  isCloudflareChallengeUrl,
+  electronUserAgent,
+  cloudflareChallengeHeaders,
+  installCloudflareChallengeHeaders,
   applyChromeIdentity,
   chromeUserAgentOverride,
   CHROME_OBJECT_SCRIPT,

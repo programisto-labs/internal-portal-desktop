@@ -31,7 +31,7 @@ Sans `setContext` (ancien portail, mode VM) : la fenêtre garde la session d'ava
 - Réglages > Autorisations des sites et l'import depuis un autre navigateur (historique) agissent sur le profil de la fenêtre principale.
 - « Effacer les données de navigation » vide la session du contexte de la fenêtre et les fichiers de son profil.
 - Un nouvel essai de téléchargement repart dans la session d'origine (`partition` de l'entrée).
-- Réglages communs appliqués à chaque nouvelle session : identité Chrome (user agent, Client Hints), autorisations des sites (avec micro et caméra), bloqueur de pubs, onglet Responsive des DevTools, mots de passe et saisie automatique (preload), suivi des téléchargements (une fois par session).
+- Réglages communs appliqués à chaque nouvelle session : identité Chrome (user agent, Client Hints ; Electron annoncé seulement à Cloudflare Turnstile, `challenges.cloudflare.com`, qui refuse sinon le jeton), autorisations des sites (avec micro et caméra), bloqueur de pubs, onglet Responsive des DevTools, mots de passe et saisie automatique (preload), suivi des téléchargements (une fois par session).
 
 ## Migration depuis la session partagée
 
