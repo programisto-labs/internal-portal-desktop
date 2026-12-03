@@ -437,9 +437,21 @@ const browserImportBridge = {
   onProgress: (callback) => subscribe('browser-import-progress', callback),
 };
 
+/** Real OS version: Chromium's user agent freezes it (macOS 10.15.7, Windows 10). */
+function systemVersion() {
+  try {
+    return typeof process.getSystemVersion === 'function' ? process.getSystemVersion() : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 const desktopBridge = {
   platform: process.platform,
   version: appVersion,
+  /** For the portal's analytics (lasco_client_os_version / lasco_client_arch). */
+  osVersion: systemVersion(),
+  arch: process.arch,
   /** darwin: main process draws native traffic lights (see trafficLightPosition in main.js) */
   windowControlsMode: process.platform === 'darwin' ? 'native' : 'html',
   close: () => ipcRenderer.invoke('window-close'),
