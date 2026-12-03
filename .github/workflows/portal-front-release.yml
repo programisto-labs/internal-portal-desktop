@@ -59,7 +59,14 @@ jobs:
           echo "portal_sha=$portal_sha" >> "$GITHUB_OUTPUT"
           echo "internal-portal main: $portal_sha"
 
-          drafts="$(gh release list --repo "$GITHUB_REPOSITORY" --limit 20 --json tagName,isDraft --jq '[.[] | select(.isDraft and (.tagName | startswith("v")))] | map(.tagName) | join(" ")')"
+          # Only drafts above the latest published version are in flight; an older draft is a failed
+          # release that was superseded and must not block forever.
+          latest="$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName 2>/dev/null || echo v0.0.0)"
+          drafts="$(gh release list --repo "$GITHUB_REPOSITORY" --limit 20 --json tagName,isDraft \
+            --jq '.[] | select(.isDraft and (.tagName | test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))) | .tagName' \
+            | while read -r t; do
+                [ "$(printf '%s\n%s\n' "${latest#v}" "${t#v}" | sort -V | tail -n1)" = "${t#v}" ] && [ "$t" != "$latest" ] && printf '%s ' "$t"
+              done || true)"
           if [ -n "$drafts" ]; then
             echo "::warning::Release in progress (draft: $drafts): next pass will check again."
             echo "release=false" >> "$GITHUB_OUTPUT"; exit 0
