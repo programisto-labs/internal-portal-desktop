@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.17.0](https://github.com/programisto-labs/internal-portal-desktop/compare/v2.16.5...v2.17.0) (2026-12-03)
+
+
+### Nouveautés
+
+* **tabs:** miniature et mémoire des onglets pour l'aperçu au survol ([#140](https://github.com/programisto-labs/internal-portal-desktop/issues/140)) ([35dd0eb](https://github.com/programisto-labs/internal-portal-desktop/commit/35dd0eb59c0f45df583a530f059cff9da5fd4c2d))
+
 ## [2.16.5](https://github.com/programisto-labs/internal-portal-desktop/compare/v2.16.4...v2.16.5) (2026-12-03)
 
 
