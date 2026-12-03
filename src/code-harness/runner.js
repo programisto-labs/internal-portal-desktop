@@ -30,19 +30,38 @@ function clip(text, max) {
   return value.length > max ? `${value.slice(0, max - 1)}…` : value;
 }
 
-function changedFiles(cwd, env) {
+function gitLines(cwd, args, env) {
   return new Promise((resolve) => {
-    execFile('git', ['-C', cwd, 'status', '--porcelain=v1', '-uall'], { env, timeout: 15000, maxBuffer: 2 * 1024 * 1024 }, (err, stdout) => {
-      if (err) return resolve([]);
-      resolve(
-        String(stdout)
-          .split('\n')
-          .filter(Boolean)
-          .slice(0, 200)
-          .map((line) => ({ status: line.slice(0, 2).trim() || '?', path: line.slice(3) })),
-      );
+    execFile('git', ['-C', cwd, ...args], { env, timeout: 15000, maxBuffer: 2 * 1024 * 1024 }, (err, stdout) => {
+      resolve(err ? null : String(stdout).split('\n').filter(Boolean));
     });
   });
+}
+
+/** Commit courant du projet (`null` : dépôt sans commit ou illisible). */
+async function headCommit(cwd, env) {
+  const lines = await gitLines(cwd, ['rev-parse', '--verify', '-q', 'HEAD'], env);
+  return lines && /^[a-f0-9]{40,64}$/.test(lines[0] || '') ? lines[0] : null;
+}
+
+/**
+ * Fichiers changés par l'exécution : lus contre le commit de départ (`base`), donc aussi ceux que le harnais a
+ * commités, plus les nouveaux fichiers non suivis. Sans commit de départ : état de la copie de travail.
+ */
+async function changedFiles(cwd, env, base = null) {
+  const changed = base ? await gitLines(cwd, ['diff', '--name-status', '--no-renames', base, '--'], env) : null;
+  if (!changed) {
+    const lines = (await gitLines(cwd, ['status', '--porcelain=v1', '-uall'], env)) || [];
+    return lines.slice(0, 200).map((line) => ({ status: line.slice(0, 2).trim() || '?', path: line.slice(3) }));
+  }
+  const files = changed
+    .map((line) => {
+      const tab = line.indexOf('\t');
+      return tab > 0 ? { status: line.slice(0, tab).trim().slice(0, 2) || 'M', path: line.slice(tab + 1) } : null;
+    })
+    .filter(Boolean);
+  const untracked = (await gitLines(cwd, ['ls-files', '--others', '--exclude-standard'], env)) || [];
+  return [...files, ...untracked.map((p) => ({ status: '??', path: p }))].slice(0, 200);
 }
 
 function createHarnessRunner({
@@ -54,6 +73,8 @@ function createHarnessRunner({
   getEnv = () => process.env,
   spawnImpl = spawnDefault,
   listFiles = changedFiles,
+  /** Commit de départ du projet, relu avant le lancement (fichiers commités par le harnais comptés). */
+  readHead = headCommit,
   maxMs = DEFAULT_MAX_MS,
   now = Date.now,
   checkAuth = (harness, env) => checkAuthDefault(harness, { env }),
@@ -307,6 +328,7 @@ function createHarnessRunner({
         .catch(() => null);
       if (permission) Object.assign(env, permission.env || {});
     }
+    const baseCommit = await readHead(project.root, env).catch(() => null);
     const resolved = resolveCommand(def.bin, env);
     const flags = def.probeHelp && !resolved.error ? await probeFlags(def.bin, env).catch(() => null) : null;
     const supports = (flag) => (flags ? flags.has(flag) : true);
@@ -381,7 +403,7 @@ function createHarnessRunner({
         // Demandes encore affichées : refusées, jeton retiré.
         permission?.dispose();
         if (buffer.trim()) for (const event of parseHarnessLine(harness, buffer.trim())) handle(event);
-        const files = await listFiles(project.root, env).catch(() => []);
+        const files = await listFiles(project.root, env, baseCommit).catch(() => []);
         const stopped = run.status === 'stopped' || run.status === 'timeout';
         // Clé ou connexion refusée écrite seulement sur stderr (Vibe, Cursor) : « non connecté », pas une erreur brute.
         if (!stopped && code !== 0 && !run.loginRequired) {
@@ -541,4 +563,4 @@ function createHarnessRunner({
   return { status, start, stop, stopByRequest, list, login, retry, followUp };
 }
 
-module.exports = { createHarnessRunner };
+module.exports = { createHarnessRunner, changedFiles, headCommit };
