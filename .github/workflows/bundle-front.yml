@@ -21,6 +21,10 @@ on:
         description: "internal-portal ref to build"
         required: false
         type: string
+    outputs:
+      front_sha:
+        description: "internal-portal commit embedded in the bundle"
+        value: ${{ jobs.bundle.outputs.front_sha }}
 
 permissions:
   contents: read
@@ -30,6 +34,8 @@ jobs:
     name: Build the embedded front
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    outputs:
+      front_sha: ${{ steps.check.outputs.front_sha }}
     steps:
       - name: Check the portal token
         env:
@@ -87,9 +93,11 @@ jobs:
           node desktop/scripts/bundle-front.mjs --repo portal --ref "bundle/$PORTAL_REF" --out bundled-front
 
       - name: Check the bundle
+        id: check
         run: |
           test -f bundled-front/_shell.html
           node -e "const m=require('./bundled-front/front-manifest.json'); if(!m.sha||!Number.isInteger(m.compat)) process.exit(1); console.log('front', m.sha, 'compat', m.compat)"
+          echo "front_sha=$(node -p "require('./bundled-front/front-manifest.json').sha")" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@v4
         with:

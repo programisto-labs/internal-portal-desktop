@@ -1,0 +1,146 @@
+name: Release on internal-portal front changes
+
+# Lasco Desktop embarque le front d'internal-portal en statique (resources/front, servi en app://) :
+# un merge sur main d'internal-portal n'arrive chez les utilisateurs qu'avec une nouvelle version de Desktop.
+# Ce workflow relève main d'internal-portal toutes les 10 minutes ; si le front a changé depuis le commit
+# embarqué par la dernière release (marqueur « portal-front-sha » de ses notes), il publie un correctif
+# (vX.Y.Z+1 : package.json, manifeste release-please, CHANGELOG, tag) et lance la release habituelle.
+#
+# - Rien n'est publié si seuls des fichiers hors front ont changé (API, docs…), ni pendant qu'une release
+#   est encore en brouillon (build en cours ou release-please qui vient de taguer).
+# - internal-portal peut aussi déclencher tout de suite : repository_dispatch « portal-main-updated »
+#   (jeton avec écriture sur ce dépôt), ou à la main (workflow_dispatch, « force » pour ignorer les filtres).
+# - Des merges rapprochés donnent une seule release : un seul passage à la fois, le plus récent en attente.
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  repository_dispatch:
+    types: [portal-main-updated]
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Release even if the embedded front looks up to date"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: portal-front-release
+  cancel-in-progress: false
+
+env:
+  PORTAL_REPO: programisto-labs/internal-portal
+
+jobs:
+  cut:
+    name: Cut a release if the portal front changed
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.cut.outputs.tag }}
+      portal_sha: ${{ steps.decide.outputs.portal_sha }}
+    steps:
+      - name: Decide
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PORTAL_REPO_TOKEN: ${{ secrets.PORTAL_REPO_TOKEN }}
+          FORCE: ${{ inputs.force && 'true' || 'false' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "$PORTAL_REPO_TOKEN" ]; then
+            echo "::error::Missing repository secret PORTAL_REPO_TOKEN (read access to $PORTAL_REPO)."
+            exit 1
+          fi
+          portal_sha="$(GH_TOKEN="$PORTAL_REPO_TOKEN" gh api "repos/$PORTAL_REPO/commits/main" --jq .sha)"
+          echo "portal_sha=$portal_sha" >> "$GITHUB_OUTPUT"
+          echo "internal-portal main: $portal_sha"
+
+          drafts="$(gh release list --repo "$GITHUB_REPOSITORY" --limit 20 --json tagName,isDraft --jq '[.[] | select(.isDraft and (.tagName | startswith("v")))] | map(.tagName) | join(" ")')"
+          if [ -n "$drafts" ]; then
+            echo "::warning::Release in progress (draft: $drafts): next pass will check again."
+            echo "release=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+
+          body="$(gh release view --repo "$GITHUB_REPOSITORY" --json body --jq .body 2>/dev/null || true)"
+          embedded="$(sed -n 's/^<!-- portal-front-sha: \([0-9a-f]\{40\}\) -->$/\1/p' <<<"$body" | tail -n1)"
+          echo "embedded in the latest release: ${embedded:-unknown}"
+
+          release=false
+          if [ "$FORCE" = "true" ]; then
+            release=true
+          elif [ -z "$embedded" ]; then
+            release=true
+          elif [ "$embedded" != "$portal_sha" ]; then
+            compare="$(GH_TOKEN="$PORTAL_REPO_TOKEN" gh api "repos/$PORTAL_REPO/compare/$embedded...$portal_sha" \
+              --jq '{status, count: (.files | length), files: [.files[].filename]}' 2>/dev/null || echo '{"status":"unknown"}')"
+            status="$(jq -r .status <<<"$compare")"
+            if [ "$status" != "ahead" ] || [ "$(jq -r .count <<<"$compare")" -ge 300 ]; then
+              release=true
+            elif jq -r '.files[]' <<<"$compare" | grep -qE '^(apps/frontend/|packages/|package(-lock)?\.json$|\.nvmrc$)'; then
+              release=true
+            else
+              echo "Only non-front files changed since $embedded."
+            fi
+          fi
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+          echo "release: $release"
+
+      - name: Checkout
+        if: steps.decide.outputs.release == 'true'
+        uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Bump, tag and draft the release
+        id: cut
+        if: steps.decide.outputs.release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PORTAL_SHA: ${{ steps.decide.outputs.portal_sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          previous="$(node -p "require('./package.json').version")"
+          npm version patch --no-git-tag-version --ignore-scripts >/dev/null
+          next="$(node -p "require('./package.json').version")"
+          tag="v$next"
+          if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+            echo "::error::Tag $tag already exists."; exit 1
+          fi
+
+          jq --arg v "$next" '.["."] = $v' .release-please-manifest.json > manifest.tmp
+          mv manifest.tmp .release-please-manifest.json
+
+          short="${PORTAL_SHA:0:8}"
+          section="$(printf '## [%s](https://github.com/%s/compare/v%s...%s) (%s)\n\n\n### Corrections\n\n* **front:** embarquer le front d'"'"'internal-portal main %s\n' \
+            "$next" "$GITHUB_REPOSITORY" "$previous" "$tag" "$(date -u +%Y-%m-%d)" "$short")"
+          { head -n 2 CHANGELOG.md; printf '%s\n\n' "$section"; tail -n +3 CHANGELOG.md; } > changelog.tmp
+          mv changelog.tmp CHANGELOG.md
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package.json package-lock.json .release-please-manifest.json CHANGELOG.md
+          git commit -q -m "chore(release): $tag" -m "Front d'internal-portal main $PORTAL_SHA."
+          git tag "$tag"
+          # Atomic: if main moved meanwhile, nothing is pushed and the next pass starts over.
+          git push --atomic origin HEAD:main "refs/tags/$tag"
+
+          printf '%s\n' "$section" | tail -n +4 > notes.md
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --draft --title "$tag" --notes-file notes.md --verify-tag
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+  publish:
+    name: Build and publish
+    needs: cut
+    if: needs.cut.outputs.tag != ''
+    # A tag pushed with the Actions token does not trigger other workflows: call the publish workflow here.
+    uses: ./.github/workflows/release-auto-update.yml
+    with:
+      tag: ${{ needs.cut.outputs.tag }}
+      portal_ref: ${{ needs.cut.outputs.portal_sha }}
+    secrets: inherit
