@@ -54,7 +54,12 @@ const {
 } = require('./picture-in-picture');
 const { createHistoryStore } = require('./history');
 const { createAdblockService } = require('./adblock');
-const { applyChromeIdentity, chromeUserAgentOverride, installClientHintHeaders } = require('./chrome-identity');
+const {
+  applyChromeIdentity,
+  chromeUserAgentOverride,
+  installClientHintHeaders,
+  installCloudflareChallengeHeaders,
+} = require('./chrome-identity');
 const {
   installDevtoolsResponsive,
   registerResponsiveRoute,
@@ -660,6 +665,8 @@ function createBrowserTabManager({
       browserSession.setUserAgent(userAgent, buildAcceptLanguages(app.getPreferredSystemLanguages()));
       // Electron sends no Sec-CH-UA headers: Google sign-in then refuses the browser.
       installClientHintHeaders(browserSession);
+      // Cloudflare Turnstile refuse Electron déguisé en Chrome : ses requêtes disent Electron.
+      installCloudflareChallengeHeaders(browserSession, userAgent);
       // Autorisations des sites : demandées puis retenues par site, jamais le micro ni la caméra.
       installSitePermissions(browserSession, {
         store: sitePermissions,
