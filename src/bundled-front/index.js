@@ -145,7 +145,7 @@ function createRuntime(options) {
         fetchImpl: proxyFetchImpl,
       });
       electronSession.protocol.handle(APP_SCHEME, handler);
-      const allowlist = storageHostsFromConfig({ ...storageConfigFromEnv(env), apiBase });
+      const allowlist = storageHostsFromConfig({ ...storageConfigFromEnv(env, { isDev: options.isDev }), apiBase });
       electronSession.webRequest.onHeadersReceived({ urls: ['https://*/*', 'http://*/*'] }, (details, callback) => {
         const patch = storageCorsPatch(details, { allowlist, appOrigin: APP_ORIGIN });
         if (!patch) {

@@ -17,6 +17,7 @@ const { createRequestHandler, safeFilePath } = require('../src/bundled-front/pro
 const { defaultApiBase, defaultPublicOrigin, createRuntime } = require('../src/bundled-front');
 const {
   storageHostsFromConfig,
+  storageConfigFromEnv,
   storageCorsPatch,
   applyStorageCorsHeaders,
 } = require('../src/bundled-front/storage-cors');
@@ -238,7 +239,7 @@ describe('bundled front protocol', () => {
     assert.match(response.headers.get('location'), /^https:\/\/login\.microsoftonline\.com\//);
   });
 
-  it('serves the shell for legacy paths and proxies ArtCraft when it is not bundled', async () => {
+  it('serves the shell for legacy paths and proxies ArtCraft to the portal origin', async () => {
     let seen = '';
     const handle = createRequestHandler({
       root: '/bundle',
@@ -260,7 +261,23 @@ describe('bundled front protocol', () => {
     const editor = await handle(new Request(`${APP_ORIGIN}/artcraft/wordcraft/0.18.1/index.html?host=parent`));
     assert.equal(editor.status, 200);
     assert.match(await editor.text(), /wordcraft/);
-    assert.equal(seen, 'http://127.0.0.1:4200/artcraft/wordcraft/0.18.1/index.html?host=parent');
+    // The public API does not serve /artcraft in production: the portal origin does.
+    assert.equal(seen, 'https://app.lascoapp.com/artcraft/wordcraft/0.18.1/index.html?host=parent');
+  });
+});
+
+describe('storage host CORS defaults', () => {
+  it('allows the production bucket in a packaged app without storage env', () => {
+    const hosts = storageHostsFromConfig({ ...storageConfigFromEnv({}, { isDev: false }), apiBase: 'https://api.lascoapp.com' });
+    assert.deepEqual(hosts, ['pgmsto-internal-portal-production.s3.eu-west-3.amazonaws.com']);
+  });
+
+  it('adds no default in dev or when storage is configured', () => {
+    assert.deepEqual(storageHostsFromConfig(storageConfigFromEnv({}, { isDev: true })), []);
+    assert.deepEqual(
+      storageHostsFromConfig(storageConfigFromEnv({ LASCO_STORAGE_HOSTS: 'files.example.com' }, { isDev: false })),
+      ['files.example.com'],
+    );
   });
 });
 

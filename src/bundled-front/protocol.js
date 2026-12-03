@@ -120,8 +120,11 @@ function createRequestHandler(deps) {
       if (file) return fileResponse(filePath, file);
     }
 
-    // Engines are not in the bundle. Same path the Start server forwards to the API reader.
-    if (isArtcraftPath(url.pathname)) return proxyRequest(request, url, '', deps, publicOrigin);
+    // Engines are not in the bundle. The portal origin serves them (nginx in production, the
+    // Start server in dev); the public API does not mount /artcraft in production (404).
+    if (isArtcraftPath(url.pathname)) {
+      return proxyRequest(request, url, '', { ...deps, apiBase: publicOrigin || deps.apiBase }, publicOrigin);
+    }
 
     if (request.method !== 'GET' && request.method !== 'HEAD') {
       return new Response('Not found', { status: 404 });
