@@ -204,8 +204,12 @@ async function proxyRequest(request, url, prefix, deps, publicOrigin) {
   // 204 / 205 / 304 carry no body: `new Response(<any buffer>, { status: 204 })` throws, the
   // protocol handler fails and the page sees « Failed to fetch » (attendance save, every 204 write).
   const nullBody = request.method === 'HEAD' || NULL_BODY_STATUSES.has(upstream.status);
-  const payload = nullBody ? null : Buffer.from(await upstream.arrayBuffer());
-  return new Response(payload, { status: upstream.status, headers: responseHeaders });
+  // Corps relayé en flux, jamais lu en entier : le chat des agents (SSE) reçoit l'activité et les appels
+  // d'outils au fil du tour. Lu en entier, rien n'arrivait avant la fin du tour, et les outils de cet
+  // ordinateur (`host_*`) expiraient côté API (« le navigateur n'a pas répondu »).
+  // Longueur retirée : le corps est déjà décompressé, la longueur d'origine serait fausse.
+  if (!nullBody) responseHeaders.delete('content-length');
+  return new Response(nullBody ? null : upstream.body, { status: upstream.status, headers: responseHeaders });
 }
 
 module.exports = {
