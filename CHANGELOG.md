@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.16.5](https://github.com/programisto-labs/internal-portal-desktop/compare/v2.16.4...v2.16.5) (2026-12-03)
+
+
+### Corrections
+
+* **browser:** laisser Cloudflare Turnstile valider les formulaires ([#138](https://github.com/programisto-labs/internal-portal-desktop/issues/138)) ([f351fc2](https://github.com/programisto-labs/internal-portal-desktop/commit/f351fc2cd2f522a019f3046152340f1c5f6afb4e))
+
 ## [2.16.4](https://github.com/programisto-labs/internal-portal-desktop/compare/v2.16.3...v2.16.4) (2026-12-03)
 
 
