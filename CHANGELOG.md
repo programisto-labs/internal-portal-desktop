@@ -1,5 +1,17 @@
 # Changelog
 
+## [2.19.0](https://github.com/programisto-labs/internal-portal-desktop/compare/v2.18.2...v2.19.0) (2026-12-04)
+
+
+### Nouveautés
+
+* **drive:** My Drive à la demande (macOS, Windows, Linux) et « Afficher dans le Finder » ([0551ce4](https://github.com/programisto-labs/internal-portal-desktop/commit/0551ce48ca28e3f0a373b19faccd33b45112779a))
+
+
+### Corrections
+
+* **drive-on-demand:** taille de TransferData sans CF_SIZE_OF_OP_PARAM (absent du SDK Windows de la CI) ([6d92cb2](https://github.com/programisto-labs/internal-portal-desktop/commit/6d92cb202666b24f5f7a1efb22d3b91188f93350))
+
 ## [2.18.2](https://github.com/programisto-labs/internal-portal-desktop/compare/v2.18.1...v2.18.2) (2026-12-04)
 
 
