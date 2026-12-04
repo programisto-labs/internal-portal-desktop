@@ -41,7 +41,7 @@ function main(env = process.env, { build = true } = {}) {
   if (!profile) return 'skipped';
   fs.writeFileSync(PROFILE, Buffer.from(profile, 'base64'));
   fs.writeFileSync(SIGNED, withIdentity(fs.readFileSync(BASE, 'utf8'), env.APPLE_TEAM_ID));
-  if (build) execFileSync(process.execPath, [path.join(ROOT, 'scripts', 'build-file-provider.mjs')], { stdio: ['ignore', 'inherit', 'inherit'] });
+  if (build) execFileSync(process.execPath, [path.join(ROOT, 'scripts', 'build-file-provider.mjs')], { stdio: ['ignore', 2, 'inherit'] }); // stdout : l'état seul (lu par $GITHUB_ENV)
   return 'enabled';
 }
 
