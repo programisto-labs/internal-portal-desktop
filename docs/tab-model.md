@@ -29,6 +29,7 @@ Appels acceptés seulement depuis le cadre principal d'une fenêtre du portail, 
 - **Fenêtre détachée fermée par la personne** : ses onglets sont oubliés (comme Chrome). **⌘Q, mise à jour** : elle est gardée.
 - **Au démarrage**, Desktop rouvre chaque fenêtre détachée qui a des onglets : à sa place (ramenée sur un écran branché), sur la page de son onglet actif (le nouvel onglet pour une page web), sans prendre le focus ; la page y relit ses onglets. Lancé à l'ouverture de session en arrière-plan : les fenêtres reviennent avec la fenêtre principale.
 - La position et la taille d'une fenêtre sont gardées à la fin d'un déplacement ou d'un redimensionnement (`moved`, `resized`).
+- **Fenêtre principale** : rouverte comme à la fermeture (`mainWindowRestore`) : même place et taille, plein écran ou agrandie (`displayState`, suivi par `enter-full-screen` / `leave-full-screen` / `maximize` / `unmaximize`, jamais pendant la fermeture ni quand la fenêtre est masquée dans la barre des menus), sur la page de son onglet actif dans le dernier espace (sinon l'entrée de l'espace, `/clad`), jamais le choix d'espace. Déconnectée entre-temps : le portail renvoie à la connexion. Un lien profond (`lasco://`) passe avant.
 - Fenêtres privées et mode VM : jamais dans le modèle.
 
 ## Côté portail

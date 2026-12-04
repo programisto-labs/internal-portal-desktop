@@ -214,6 +214,31 @@ describe('tab session', () => {
     assert.equal(restored.readWindow('w-1').lastScope, '/clad');
   });
 
+  it('reopens the main window as it was: bounds, full screen, last workspace page', () => {
+    const model = createTabModel();
+    model.commit('main', { scope: '/clad', tabs: [tab('a'), tab('b')], activeId: 'b' });
+    model.setBounds('main', { x: 0, y: 25, width: 1728, height: 1092 });
+    model.setDisplayState('main', 'fullscreen');
+    model.setDisplayState('main', 'bogus');
+    assert.equal(model.readWindow('main').bounds.width, 1728);
+    model.setDisplayState('main', 'fullscreen');
+
+    const restored = createTabModel();
+    restored.load(JSON.parse(JSON.stringify(model.serialize())));
+    assert.deepEqual(restored.mainWindowRestore(), {
+      bounds: { x: 0, y: 25, width: 1728, height: 1092 },
+      displayState: 'fullscreen',
+      startHref: '/clad/b',
+    });
+  });
+
+  it('falls back to the workspace entry when the main window was on Lasco AI', () => {
+    const model = createTabModel();
+    model.commit('main', { scope: '/clad#bp_0123456789abcdef', tabs: [tab('ai', { href: '/clad/ai' })], activeId: 'ai' });
+    assert.equal(model.mainWindowRestore().startHref, '/clad');
+    assert.deepEqual(createTabModel().mainWindowRestore(), { bounds: null, displayState: null, startHref: null });
+  });
+
   it('ignores a corrupt or foreign session', () => {
     const model = createTabModel();
     model.load({ version: 99, windows: [{ key: 'w-1' }] });
