@@ -41,7 +41,33 @@ function executablePath(context) {
   return path.join(appOutDir, packager.executableName || name.toLowerCase());
 }
 
+/**
+ * Windows / Linux : module natif de My Drive à la demande (scripts/build-drive-on-demand.mjs),
+ * compilé pour l'architecture visée, copié dans resources/native. Absent : mode Intelligente grisé.
+ */
+function embedOnDemandAddon(context) {
+  const fs = require('fs');
+  const { Arch } = require('builder-util');
+  const platform = context.electronPlatformName;
+  const name = { win32: 'lasco_cloud_files.node', linux: 'lasco_drive_fuse.node' }[platform];
+  if (!name) return false;
+  const arch = Arch[context.arch];
+  const src = path.join(__dirname, '..', 'native', `${platform}-${arch}`, name);
+  if (!fs.existsSync(src)) {
+    console.log(`[drive-on-demand] ${platform}-${arch} non compilé (npm run build:drive-on-demand) : mode Intelligente indisponible dans ce build`);
+    return false;
+  }
+  const dir = path.join(context.appOutDir, 'resources', 'native');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.copyFileSync(src, path.join(dir, name));
+  console.log(`[drive-on-demand] module natif ${platform}-${arch} embarqué`);
+  return true;
+}
+
 async function afterPack(context) {
+  // My Drive à la demande (docs/drive-on-demand.md) : extension File Provider et module natif.
+  if (context.electronPlatformName === 'darwin') require('./file-provider').embedFileProvider(executablePath(context));
+  else embedOnDemandAddon(context);
   // Diagnostic local seulement (comparer un build avec et sans fusibles). Jamais en CI de release.
   if (process.env.LASCO_SKIP_FUSES === '1' && !process.env.CI) {
     console.log('[fuses] ignorés (LASCO_SKIP_FUSES=1)');
@@ -61,3 +87,4 @@ async function afterPack(context) {
 module.exports = afterPack;
 module.exports.default = afterPack;
 module.exports.fusesConfig = fusesConfig;
+module.exports.embedOnDemandAddon = embedOnDemandAddon;

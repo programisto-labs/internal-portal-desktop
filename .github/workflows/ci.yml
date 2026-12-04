@@ -36,6 +36,33 @@ jobs:
       - name: Electron is a supported, patched release
         run: node scripts/check-electron-freshness.js --report
 
+  # My Drive à la demande (docs/drive-on-demand.md) : module natif compilé et essayé pour de vrai
+  # (FUSE sous Linux, Cloud Files sous Windows), contenu servi par un faux stockage.
+  drive-on-demand-linux:
+    name: My Drive on demand (Linux, FUSE)
+    runs-on: ubuntu-22.04
+    needs: unit
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - run: sudo apt-get update && sudo apt-get install -y fuse3 libfuse3-dev pkg-config
+      - run: node scripts/build-drive-on-demand.mjs
+      - run: node scripts/test-drive-on-demand-native.js
+
+  drive-on-demand-windows:
+    name: My Drive on demand (Windows, Cloud Files)
+    runs-on: windows-latest
+    needs: unit
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - run: node scripts/build-drive-on-demand.mjs
+      - run: node scripts/test-drive-on-demand-native.js
+
   package-macos:
     name: Package (macOS, unsigned) + fuses
     runs-on: macos-latest

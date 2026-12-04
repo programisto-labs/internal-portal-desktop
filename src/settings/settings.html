@@ -113,6 +113,7 @@
   .segmented button { all: unset; padding: 4px 11px; border-radius: 6px; font-size: 12px; }
   .segmented button[aria-pressed='true'] { background: var(--panel); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.15); font-weight: 500; }
   .segmented button:focus-visible { outline: 2px solid var(--accent); }
+  .segmented button:disabled { opacity: 0.45; }
   .btn { all: unset; padding: 5px 12px; border-radius: 8px; background: var(--btn); font-size: 12px; font-weight: 500; flex: none; }
   .btn:hover { background: var(--btn-hover); }
   .btn:focus-visible { outline: 2px solid var(--accent); }
@@ -394,7 +395,7 @@
       </section>
 
       <section data-panel="drive" hidden>
-        <p class="intro">Copie vos fichiers My Drive dans un dossier de cet ordinateur, toutes les minutes tant que Lasco est ouvert et connecté. Rien n’est écrasé ni supprimé : un fichier modifié des deux côtés est gardé en double, un fichier retiré de My Drive reste sur l’ordinateur.</p>
+        <p class="intro">Retrouvez vos fichiers My Drive sur cet ordinateur, avec la même arborescence. En lecture seule : les modifications se font dans Lasco.</p>
         <div class="group">
           <div class="row" data-row="driveEnabled">
             <div class="text">
@@ -404,6 +405,25 @@
             <label class="switch"><input type="checkbox" id="driveEnabled" aria-label="Synchroniser My Drive sur cet ordinateur"><span></span></label>
           </div>
           <div class="row">
+            <div class="text">
+              <div class="label">Synchronisation</div>
+              <div class="hint" id="driveModeHint"></div>
+            </div>
+            <div class="segmented" role="group" aria-label="Synchronisation" id="driveMode">
+              <button data-value="smart">Intelligente</button>
+              <button data-value="full">Complète</button>
+            </div>
+          </div>
+          <div class="row" id="driveSmartRow" hidden>
+            <div class="text">
+              <div class="label">Emplacement</div>
+              <div class="hint" id="driveSmartPlace">Dans le Finder, sous Emplacements.</div>
+            </div>
+            <button class="link" id="driveOpenSmart" hidden>Afficher</button>
+            <button class="link" id="driveFreeSpace" hidden>Libérer de l’espace</button>
+            <button class="btn" id="driveChooseSmartFolder" hidden>Changer…</button>
+          </div>
+          <div class="row" id="driveFolderRow">
             <div class="text">
               <div class="label">Dossier</div>
               <div class="hint mono" id="driveFolder">Aucun dossier choisi</div>

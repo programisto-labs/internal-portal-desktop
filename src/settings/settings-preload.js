@@ -206,9 +206,29 @@ const DRIVE_ERRORS = {
   unauthorized: 'Session expirée : reconnectez-vous à Lasco.',
   'account-mismatch': 'Ce dossier est déjà synchronisé pour un autre compte. Choisissez un autre dossier pour ce compte.',
   unknown: 'Erreur inattendue pendant la synchronisation.',
+  'smart-unavailable': 'La synchronisation intelligente nécessite Lasco installé depuis une version officielle, sur macOS 13 ou plus récent.',
+  'smart-unavailable-win32': 'La synchronisation intelligente nécessite Lasco installé depuis une version officielle, sur Windows 10 (1809) ou plus récent.',
+  'smart-unavailable-linux': 'La synchronisation intelligente nécessite Lasco installé depuis une version officielle.',
+  'fuse-missing': 'La synchronisation intelligente nécessite FUSE 3 : installez le paquet « fuse3 » de votre distribution, puis redémarrez Lasco.',
+  'folder-not-empty': 'Choisissez un dossier vide : la synchronisation intelligente y affichera My Drive.',
+  'invalid-folder': 'Ce dossier ne peut pas être utilisé.',
+  'mount-failed': 'Impossible d’afficher My Drive dans ce dossier. Vérifiez que FUSE 3 est installé et que le dossier est vide.',
+  'register-failed': 'Windows a refusé de créer l’emplacement My Drive dans ce dossier. Choisissez-en un autre.',
+};
+/** Raison pour laquelle la synchronisation intelligente est indisponible ici. */
+function smartUnavailable(d) {
+  if (d.smartReason === 'fuse-missing') return DRIVE_ERRORS['fuse-missing'];
+  return DRIVE_ERRORS[`smart-unavailable-${d.platform}`] || DRIVE_ERRORS['smart-unavailable'];
+}
+const DRIVE_MODE_HINTS = {
+  smart: 'Tous vos fichiers apparaissent avec leur nom et leur taille ; ils se téléchargent quand vous les ouvrez. Clic droit : « Toujours garder sur cet appareil » ou « Supprimer le téléchargement ».',
+  'smart-win32': 'Tous vos fichiers apparaissent dans l’Explorateur avec leur nom et leur taille ; ils se téléchargent quand vous les ouvrez. Clic droit : « Toujours conserver sur cet appareil » ou « Libérer de l’espace ».',
+  'smart-linux': 'Tous vos fichiers apparaissent dans le dossier avec leur nom et leur taille ; ils se téléchargent quand vous les ouvrez (lecture seule), tant que Lasco est ouvert.',
+  full: 'Tous vos fichiers sont copiés dans un dossier de votre choix, toutes les minutes tant que Lasco est ouvert. Ce qui disparaît de My Drive part à la corbeille.',
 };
 const DRIVE_NOTICES = {
   'remote-missing': 'Des fichiers ne sont plus dans My Drive ; leurs copies sont conservées.',
+  'local-modified-kept': 'Des fichiers retirés de My Drive mais modifiés sur cet ordinateur ont été gardés.',
   'native-document-skipped': 'Les documents Lasco (texte, présentation, tableur) ne sont pas encore copiés.',
   'conflict-kept': 'Un fichier existant a été gardé ; la version Lasco porte un autre nom.',
   'path-rejected': 'Des noms de fichiers inutilisables sur cet ordinateur ont été ignorés.',
@@ -219,6 +239,42 @@ let driveActionError = null;
 function renderDrive(d) {
   if (!d) return;
   $('driveEnabled').checked = d.enabled;
+  const smart = d.mode === 'smart';
+  for (const b of $('driveMode').querySelectorAll('button')) {
+    b.setAttribute('aria-pressed', String(b.dataset.value === d.mode));
+    if (b.dataset.value === 'smart') {
+      b.disabled = !d.smartSupported && !smart;
+      b.title = b.disabled ? smartUnavailable(d) : '';
+    }
+  }
+  const hints = d.platform === 'darwin' ? DRIVE_MODE_HINTS : { ...DRIVE_MODE_HINTS, smart: DRIVE_MODE_HINTS[`smart-${d.platform}`] || DRIVE_MODE_HINTS.smart };
+  $('driveModeHint').textContent = d.smartSupported || smart ? hints[d.mode] : `${DRIVE_MODE_HINTS.full} ${smartUnavailable(d)}`;
+  $('driveSmartRow').hidden = !smart;
+  $('driveFolderRow').hidden = smart;
+  $('driveOpenSmart').hidden = !(smart && d.smart && d.smart.rootPath);
+  $('driveChooseSmartFolder').hidden = !(smart && d.smartFolderChoosable);
+  $('driveFreeSpace').hidden = !(smart && d.smartFreeable && d.smart);
+  if (d.smartFolderChoosable) {
+    const folder = (d.smart && d.smart.rootPath) || d.smartFolder;
+    $('driveSmartPlace').textContent = folder || 'Dossier « Lasco - <espace> » de votre dossier personnel, créé à la prochaine connexion à Lasco.';
+    $('driveSmartPlace').classList.toggle('mono', Boolean(folder));
+  } else {
+    $('driveSmartPlace').textContent = smart && d.smart
+      ? `Dans le Finder, sous Emplacements : « ${d.smart.displayName} ».`
+      : 'Dans le Finder, sous Emplacements (créé à la prochaine connexion à Lasco).';
+  }
+  if (smart) {
+    $('driveStatus').textContent = !d.enabled
+      ? 'Désactivée.'
+      : d.smart
+        ? 'Active. Les fichiers se mettent à jour toutes les minutes tant que Lasco est ouvert.'
+        : 'En attente : connectez-vous à Lasco dans cette fenêtre.';
+    $('driveNotices').hidden = true;
+    const smartError = driveActionError || (d.enabled && d.smartError) || null;
+    $('driveError').hidden = !smartError;
+    $('driveError').textContent = smartError ? DRIVE_ERRORS[smartError] || DRIVE_ERRORS.unknown : '';
+    return;
+  }
   $('driveFolder').textContent = d.rootPath || 'Aucun dossier choisi';
   $('driveChooseFolder').textContent = d.rootPath ? 'Changer…' : 'Choisir…';
   $('driveOpenFolder').hidden = !d.rootPath;
@@ -841,6 +897,16 @@ window.addEventListener('DOMContentLoaded', () => {
   $('driveEnabled').onchange = () => driveAction('settings-modal-drive-set-enabled', $('driveEnabled').checked);
   $('driveChooseFolder').onclick = () => driveAction('settings-modal-drive-choose-folder');
   $('driveOpenFolder').onclick = () => ipcRenderer.invoke('settings-modal-drive-open-folder');
+  $('driveOpenSmart').onclick = () => ipcRenderer.invoke('settings-modal-drive-open-smart');
+  $('driveChooseSmartFolder').onclick = () => driveAction('settings-modal-drive-choose-smart-folder');
+  $('driveFreeSpace').onclick = async () => {
+    $('driveFreeSpace').disabled = true;
+    await ipcRenderer.invoke('settings-modal-drive-free-space');
+    $('driveFreeSpace').disabled = false;
+  };
+  for (const b of $('driveMode').querySelectorAll('button')) {
+    b.onclick = () => driveAction('settings-modal-drive-set-mode', b.dataset.value);
+  }
   // La vue perd le focus pendant un enregistrement : on l'arrête (raccourcis globaux rétablis).
   window.addEventListener('blur', () => stopRecording());
   if (AGENTS) {

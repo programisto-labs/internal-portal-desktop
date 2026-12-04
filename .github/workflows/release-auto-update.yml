@@ -141,6 +141,18 @@ jobs:
           echo "PASSKEY_BUILDER_ARGS=$args" >> "$GITHUB_ENV"
           if [ -n "$args" ]; then echo "Passkeys: Associated Domains enabled"; else echo "Passkeys: no provisioning profile, skipped"; fi
 
+      # My Drive à la demande (docs/drive-on-demand.md) : extension File Provider, signée avec son
+      # propre profil. Sans le secret MAC_FILEPROVIDER_PROFILE, pas d'extension : Intelligente grisée.
+      - name: Prepare File Provider extension (optional)
+        env:
+          MAC_FILEPROVIDER_PROFILE: ${{ secrets.MAC_FILEPROVIDER_PROFILE }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          state="$(node scripts/prepare-file-provider-signing.js)"
+          echo "FILE_PROVIDER=$state" >> "$GITHUB_ENV"
+          echo "File Provider: $state"
+
       - name: Build and publish macOS release
         env:
           # Prefer repo secret if set; otherwise use the Actions token (contents: write).
@@ -166,6 +178,12 @@ jobs:
             if [ -n "${PASSKEY_BUILDER_ARGS:-}" ]; then
               test -f "$app/Contents/embedded.provisionprofile"
               codesign -d --entitlements - "$app" 2>/dev/null | grep -q "webcredentials:"
+            fi
+            if [ "${FILE_PROVIDER:-}" = "enabled" ]; then
+              ext="$app/Contents/PlugIns/LascoFileProvider.appex"
+              test -f "$ext/Contents/embedded.provisionprofile"
+              codesign --verify --strict --verbose=2 "$ext"
+              codesign -d --entitlements - "$ext" 2>/dev/null | grep -q "48UZ7QZ7W5.fr.lasco.desktop"
             fi
           done
           # Running apps pick their architecture's zip from latest-mac.yml: both must be listed.
@@ -226,7 +244,8 @@ jobs:
   publish-linux:
     name: Publish Linux artifacts
     needs: bundle-front
-    runs-on: ubuntu-latest
+    # 22.04 : le module FUSE natif est lié à la glibc du runner ; la plus ancienne possible.
+    runs-on: ubuntu-22.04
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -261,6 +280,10 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      # My Drive à la demande : module FUSE (scripts/build-drive-on-demand.mjs, lancé par publish:linux).
+      - name: Install FUSE 3 headers
+        run: sudo apt-get update && sudo apt-get install -y libfuse3-dev pkg-config
 
       - name: Build and publish Linux release
         env:

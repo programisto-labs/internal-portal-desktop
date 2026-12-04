@@ -25,10 +25,19 @@ Exposé au cadre principal de la fenêtre principale chargé depuis l'origine du
 | `report({ userId, summary })` | État du dernier passage, affiché dans les Réglages |
 | `openSettings()` / `chooseFolder()` | Ouvrent Réglages > My Drive (le dossier ne se choisit pas depuis la page) |
 | `validateFolder`, `readManifest`, `writeManifest`, `stat`, `writeFile` | Contrat de `lib/desktop-drive-sync/types.ts` du portail |
+| `mirror` | `1` : les méthodes du miroir ci-dessous existent |
+| `list({ root })` | Fichiers (`relativePath`, `size`) et dossiers du dossier, sans lien symbolique, fichiers du système ni `.lasco-part` |
+| `move({ root, from, to })` | Déplace / renomme un fichier ; destination prise → `exists` (sauf même fichier : renommage de casse) |
+| `trash({ root, relativePath })` | Met un fichier à la corbeille du système (`shell.trashItem`) |
+| `mkdir({ root, relativePath })` | Crée un dossier et ses parents |
+| `removeEmptyDir({ root, relativePath })` | Retire un dossier seulement s'il est vide (`.DS_Store` & co mis à part), sinon `not-empty` |
+| `locate({ kind, id, relativePath? })` | `{ ok, available }` : l'élément (`root`, `folder`, `file` = référence) est-il sur l'ordinateur ? Copie complète : manifeste (fichiers) ou `relativePath` confiné (dossiers) ; à la demande : emplacement de l'OS (`itemPath` du module macOS, arbre relevé sous Windows / Linux). Jamais de chemin rendu à la page |
+| `reveal({ kind, id, relativePath? })` | Même recherche, puis Finder / Explorateur : fichier montré sélectionné (`shell.showItemInFolder`), dossier ouvert (`shell.openPath`) ; `not-synced` sinon |
 
 ## Garanties
 
-- **Jamais d'écrasement, jamais de suppression** : téléchargement dans `<nom>.<aléa>.lasco-part`, puis création exclusive du nom final (lien physique, sinon copie `COPYFILE_EXCL`) ; nom déjà pris → `exists`, repris au passage suivant sous un autre nom.
+- **Miroir** : le portail reproduit exactement l'arborescence de My Drive (déplacements, renommages, nouvelles versions, retraits, dossiers vides). Ce qui disparaît part à la **corbeille du système**, récupérable ; jamais de suppression définitive d'un fichier, seuls les dossiers vides sont retirés.
+- **Jamais d'écrasement** : téléchargement dans `<nom>.<aléa>.lasco-part`, puis création exclusive du nom final (lien physique, sinon copie `COPYFILE_EXCL`) ; nom déjà pris → `exists`, repris au passage suivant sous un autre nom.
 - **Confinement** : chemins relatifs sans `.`, `..`, `\`, lettre de lecteur ; chaque dossier intermédiaire vérifié par `lstat` (aucun lien symbolique traversé), `realpath` du parent revérifié sous la racine.
 - **Téléchargement** : URL `https` seulement (`http` si le portail lui-même est en `http`, en développement), sans identifiants dans l'URL, 10 min et 5 Go au plus par fichier.
 - Erreurs disque traduites en codes du portail : `permission-denied`, `folder-not-found`, `folder-not-writable`, `disk-full`, `path-escape`, `network`.

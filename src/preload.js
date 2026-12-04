@@ -373,6 +373,19 @@ const driveSyncBridge = {
   writeManifest: (payload) => ipcRenderer.invoke('drive-sync-write-manifest', payload),
   stat: (payload) => ipcRenderer.invoke('drive-sync-stat', payload),
   writeFile: (payload) => ipcRenderer.invoke('drive-sync-write-file', payload),
+  /** Miroir (docs/drive-sync.md) : la page reproduit exactement l'arborescence de My Drive. */
+  mirror: 1,
+  list: (payload) => ipcRenderer.invoke('drive-sync-list', payload),
+  move: (payload) => ipcRenderer.invoke('drive-sync-move', payload),
+  trash: (payload) => ipcRenderer.invoke('drive-sync-trash', payload),
+  mkdir: (payload) => ipcRenderer.invoke('drive-sync-mkdir', payload),
+  removeEmptyDir: (payload) => ipcRenderer.invoke('drive-sync-remove-empty-dir', payload),
+  /** À la demande (docs/drive-on-demand.md) : jeton d'accès court du compte connecté, null à la déconnexion. */
+  onDemand: 1,
+  setOnDemandSession: (payload) => ipcRenderer.invoke('drive-sync-set-on-demand-session', payload),
+  /** Ouvrir dans le Finder / l'Explorateur : `{ kind: 'root' | 'folder' | 'file', id, relativePath? }`. */
+  reveal: (payload) => ipcRenderer.invoke('drive-sync-reveal', payload),
+  locate: (payload) => ipcRenderer.invoke('drive-sync-locate', payload),
 };
 
 /**

@@ -140,6 +140,7 @@ const { createCodeAgentOps } = require('./code-workspace/agent-ops');
 const { createDriveSyncStore } = require('./drive-sync/store');
 const { createDriveSyncFsOps } = require('./drive-sync/fs-ops');
 const { registerDriveSyncIpc, driveSyncSettingsState } = require('./drive-sync/ipc');
+const { createDriveOnDemand } = require('./drive-on-demand');
 const { createTrayController } = require('./tray/tray');
 const { normalizePortalTrayState, TRAY_PORTAL_COMMANDS, buildTrayView, mainWindowNeedsFullPace } = require('./tray/tray-state');
 const { SHORTCUT_IDS, DEFAULT_SHORTCUTS, formatAccelerator, updateShortcut, acceleratorFromKeyEvent } = require('./background-mode');
@@ -384,6 +385,33 @@ let driveSyncStore = null;
 function getDriveSyncStore() {
   if (!driveSyncStore) driveSyncStore = createDriveSyncStore(path.join(app.getPath('userData'), 'drive-sync.json'));
   return driveSyncStore;
+}
+
+/** Module natif de My Drive à la demande, par plateforme (scripts/build-drive-on-demand.mjs). */
+function driveOnDemandAddonPath() {
+  const name = { darwin: 'lasco_file_provider.node', win32: 'lasco_cloud_files.node', linux: 'lasco_drive_fuse.node' }[process.platform];
+  if (!name) return null;
+  if (app.isPackaged) return path.join(process.resourcesPath, 'native', name);
+  // macOS : l'extension doit être dans Lasco.app, jamais en développement.
+  if (process.platform === 'darwin') return null;
+  return path.join(__dirname, '..', 'build', 'native', `${process.platform}-${process.arch}`, name);
+}
+
+/** My Drive à la demande (docs/drive-on-demand.md). */
+let driveOnDemand = null;
+function getDriveOnDemand() {
+  if (!driveOnDemand) {
+    driveOnDemand = createDriveOnDemand({
+      store: getDriveSyncStore(),
+      // Jamais fourni par la page : l'API du portail distant, même avec le front embarqué.
+      apiBase: `${urlOrigin(remotePortalUrl)}/__proxy_api`,
+      addonPath: driveOnDemandAddonPath(),
+      cacheRoot: path.join(app.getPath('userData'), 'drive-on-demand-cache'),
+      stateDir: app.getPath('userData'),
+      log: (step, detail) => console.warn(`[drive-on-demand] ${step}`, detail || ''),
+    });
+  }
+  return driveOnDemand;
 }
 
 /** Host operations (agent file ops on this computer). Disabled until enabled in Desktop options. */
@@ -2905,10 +2933,13 @@ function registerWindowIPC() {
   registerDriveSyncIpc({
     ipcMain,
     store: getDriveSyncStore(),
+    onDemand: getDriveOnDemand(),
     fsOps: createDriveSyncFsOps({
       manifestDir: path.join(app.getPath('userData'), 'drive-sync'),
       // Stockage local en http en développement seulement.
       allowHttp: new URL(PORTAL_ORIGIN).protocol === 'http:',
+      // Miroir : un fichier retiré de My Drive part à la corbeille du système, récupérable.
+      trashItem: (p) => shell.trashItem(p),
     }),
     isTrustedPortalSender: trustedPortalSender,
     isFromSettings: (event) => fromSettings(event),
@@ -2924,6 +2955,7 @@ function registerWindowIPC() {
       return res.canceled || !res.filePaths || !res.filePaths[0] ? null : res.filePaths[0];
     },
     openFolder: (folder) => void shell.openPath(folder),
+    showItemInFolder: (file) => shell.showItemInFolder(file),
     openSettings: () => openSettings('drive'),
     refreshSettings: () => refreshSettings(),
     notifyPortal: (config) => {
@@ -3372,7 +3404,7 @@ function registerWindowIPC() {
         shortcuts: shortcutsSnapshot(),
       },
       update: buildUpdateSnapshot(),
-      driveSync: driveSyncSettingsState(getDriveSyncStore()),
+      driveSync: driveSyncSettingsState(getDriveSyncStore(), getDriveOnDemand()),
       searchEngines: getSearchEngineStore().list(),
       sitePermissions: sitePermissionsSettingsState(),
       tabSleep: {
@@ -4331,6 +4363,8 @@ if (!app.requestSingleInstanceLock()) {
 
   app.on('will-quit', () => {
     globalShortcut.unregisterAll();
+    // Linux : démonte My Drive à la demande (sinon dossier « déconnecté ») ; Windows : déconnexion.
+    if (driveOnDemand && typeof driveOnDemand.shutdown === 'function') void driveOnDemand.shutdown();
   });
 
   app.on('window-all-closed', () => {
