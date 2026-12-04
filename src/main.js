@@ -20,7 +20,7 @@ const {
 const { captureFilename, captureVisible } = require('./browser-tabs/page-capture');
 const { THUMBNAIL_WIDTH, THUMBNAIL_JPEG_QUALITY } = require('./browser-tabs/tab-preview');
 const { pdfFilename } = require('./browser-tabs/page-pdf');
-const { createExtensionsWiring } = require('./extensions/wiring');
+const { createExtensionsWiring, THEMES_CHANGE_CHANNEL } = require('./extensions/wiring');
 const { PERMISSION_NAMES, siteOrigin } = require('./browser-tabs/site-permissions');
 const { sanitizeBrowserUrl } = require('./browser-tabs/url');
 const { createSettingsStore, extractPortalTarget, buildBrowserOpenRequest, THEME_SOURCES } = require('./link-handling');
@@ -915,6 +915,21 @@ function openSettings(section = 'general') {
   wc.loadFile(path.join(__dirname, 'settings', 'settings.html'), { query });
 }
 
+const CHROME_WEB_STORE_THEMES_URL = 'https://chromewebstore.google.com/category/themes';
+
+/** Réglages > Apparence : thèmes du profil de la fenêtre principale, sans les grandes images. */
+function browserThemesStateForSettings() {
+  if (VM_MODE) return null;
+  try {
+    const wiring = getExtensionsWiring();
+    const state = wiring.themes.getState(wiring.mainProfileId());
+    return { choice: state.choice, installed: state.installed, recent: state.recent };
+  } catch (error) {
+    console.warn('[themes] settings state failed:', error && error.message);
+    return null;
+  }
+}
+
 function refreshSettings() {
   const wc = settingsWebContents();
   if (wc) wc.send('settings-modal-refresh');
@@ -1555,6 +1570,8 @@ function getExtensionsWiring() {
       isProtectedUrl: (url) => isPortalNavigationUrl(url) || isApiHostNavigationUrl(url),
       protectedOrigins: () => [PORTAL_ORIGIN, 'https://api.lascoapp.com', 'https://my.programisto.fr', 'https://api.programisto.fr'],
     });
+    // Un thème installé depuis le store pendant que les Réglages sont ouverts : la grille suit.
+    extensionsWiring.themes.onChange(() => refreshSettings());
   }
   return extensionsWiring;
 }
@@ -3455,6 +3472,7 @@ function registerWindowIPC() {
         loginItem: loginItemSnapshot(),
         shortcuts: shortcutsSnapshot(),
       },
+      appearance: browserThemesStateForSettings(),
       update: buildUpdateSnapshot(),
       driveSync: driveSyncSettingsState(getDriveSyncStore(), getDriveOnDemand()),
       searchEngines: getSearchEngineStore().list(),
@@ -3483,6 +3501,27 @@ function registerWindowIPC() {
     getSettingsStore().set({ themeSource: value });
     nativeTheme.themeSource = value;
     return true;
+  });
+  // Réglages > Général > Apparence : thème du profil de la fenêtre principale (docs/themes.md).
+  ipcMain.handle('settings-modal-set-browser-theme', (event, choice) => {
+    if (!fromSettings(event) || VM_MODE) return { ok: false, error: 'forbidden' };
+    const wiring = getExtensionsWiring();
+    return wiring.themes.setChoice(wiring.mainProfileId(), choice);
+  });
+  ipcMain.handle('settings-modal-uninstall-browser-theme', (event, id) => {
+    if (!fromSettings(event) || VM_MODE) return { ok: false, error: 'forbidden' };
+    const wiring = getExtensionsWiring();
+    return wiring.themes.uninstall(wiring.mainProfileId(), id);
+  });
+  ipcMain.handle('settings-modal-open-theme-store', (event) => {
+    if (!fromSettings(event) || VM_MODE) return { ok: false, error: 'forbidden' };
+    const opened = openExternalAsBrowserTab(CHROME_WEB_STORE_THEMES_URL, mainPortalWindow());
+    if (opened) {
+      closeSettings();
+      const win = mainPortalWindow();
+      if (win && !win.isDestroyed()) win.focus();
+    }
+    return { ok: opened };
   });
   ipcMain.handle('settings-modal-set-open-links', (event, enabled) => {
     if (!fromSettings(event) || typeof enabled !== 'boolean') return false;
@@ -3811,6 +3850,9 @@ function registerWindowIPC() {
         entry.tabManager = null;
       }
       entry.browserContext = next;
+      // Apparence par profil (docs/themes.md) : la coquille relit celle du nouveau profil.
+      if (!entry.win.isDestroyed()) entry.win.webContents.send(THEMES_CHANGE_CHANNEL, { profileId: next.profileId });
+      if (extensionsWiring) extensionsWiring.syncWindowMaterial(entry);
     }
     return { ok: true, profileId: next.profileId, workspace: next.workspace };
   });

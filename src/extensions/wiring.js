@@ -6,6 +6,7 @@
  */
 
 const { getExtensionsService } = require('./index');
+const { getThemesService } = require('../themes');
 
 const DEFAULT_PROFILE_ID = 'default';
 
@@ -19,6 +20,7 @@ function profileIdForPartition(partition) {
   return match ? `${match[1]}-${match[2]}` : DEFAULT_PROFILE_ID;
 }
 const CHANGE_CHANNEL = 'browser-extensions-changed';
+const THEMES_CHANGE_CHANNEL = 'browser-themes-changed';
 
 /**
  * La bibliothèque rappelle `selectTab` à chaque changement d'onglet actif, y compris quand c'est Lasco
@@ -47,7 +49,8 @@ function createSelectionEchoGuard() {
 
 function createExtensionsWiring({ electron, userDataDir, chromeVersion, portalWindows, isProtectedUrl, protectedOrigins }) {
   const { BrowserWindow, ipcMain } = electron;
-  const service = getExtensionsService({ electron, userDataDir, chromeVersion, isProtectedUrl, protectedOrigins });
+  const themes = getThemesService({ electron, userDataDir });
+  const service = getExtensionsService({ electron, userDataDir, chromeVersion, isProtectedUrl, protectedOrigins, themes });
   /** Fenêtres ouvertes par `chrome.windows.create({ type: 'popup' })`. */
   const extensionWindows = new Set();
   const selection = createSelectionEchoGuard();
@@ -189,6 +192,48 @@ function createExtensionsWiring({ electron, userDataDir, chromeVersion, portalWi
     };
   }
 
+  /**
+   * Matière native de la fenêtre (macOS) : Verre veut voir le bureau et les autres apps à travers
+   * la coquille, donc un flou léger (`under-window`) au lieu de la barre latérale teintée de macOS
+   * (`sidebar`, matière de toujours). Windows garde Mica, Linux n'a pas de flou.
+   */
+  function syncWindowMaterial(entry) {
+    if (process.platform !== 'darwin' || !entry || !entry.win || entry.win.isDestroyed()) return;
+    if (entry.isPrivate || (entry.tabManager && entry.tabManager.isPrivate)) return;
+    let profileId = DEFAULT_PROFILE_ID;
+    try {
+      const ctx = entry.tabManager && entry.tabManager.browserSession ? service.contextFor(entry.tabManager.browserSession()) : null;
+      if (ctx) profileId = ctx.profileId;
+      else if (entry.browserContext && entry.browserContext.profileId) profileId = profileIdForPartition(entry.browserContext.partition);
+    } catch (_) {
+      // Contexte pas encore posé : profil par défaut.
+    }
+    const material = themes.getChoice(profileId) === 'glass' ? 'under-window' : 'sidebar';
+    if (entry.vibrancyMaterial === material) return;
+    entry.vibrancyMaterial = material;
+    try {
+      entry.win.setVibrancy(material);
+    } catch (_) {
+      // Fenêtre sans flou (ancienne version de macOS) : rien à faire.
+    }
+  }
+
+  // Thèmes (docs/themes.md) : chaque fenêtre relit l'apparence de son profil.
+  themes.onChange(({ profileId }) => {
+    for (const entry of portalWindows.values()) {
+      if (!entry.win || entry.win.isDestroyed()) continue;
+      entry.win.webContents.send(THEMES_CHANGE_CHANNEL, { profileId });
+      syncWindowMaterial(entry);
+    }
+  });
+
+  /** Profil des onglets web de la fenêtre principale (Réglages de Lasco). */
+  function mainProfileId() {
+    const entry = [...portalWindows.values()].find((e) => e.role === 'main' && e.tabManager && e.win && !e.win.isDestroyed());
+    const ctx = entry && entry.tabManager.browserSession ? service.contextFor(entry.tabManager.browserSession()) : null;
+    return ctx ? ctx.profileId : DEFAULT_PROFILE_ID;
+  }
+
   service.onChange(({ profileId }) => {
     for (const entry of portalWindows.values()) {
       if (!entry.win || entry.win.isDestroyed()) continue;
@@ -247,9 +292,13 @@ function createExtensionsWiring({ electron, userDataDir, chromeVersion, portalWi
     handle('browser-extensions-check-updates', ({ ctx }) => service.checkForUpdates(ctx));
     handle('browser-extensions-open-options', ({ ctx }, payload) => service.openOptions(ctx, payload));
     handle('browser-extensions-respond-install', (_target, payload) => service.respondInstall(payload));
+    // Pont `lascoDesktop.browserThemes` : apparence du profil des onglets web de la fenêtre.
+    handle('browser-themes-get', ({ ctx }) => themes.getState(ctx.profileId));
+    handle('browser-themes-set-choice', ({ ctx }, { choice }) => themes.setChoice(ctx.profileId, choice));
+    handle('browser-themes-uninstall', ({ ctx }, { id }) => themes.uninstall(ctx.profileId, id));
   }
 
-  return { service, managerHooks, registerIpc, extensionWindows };
+  return { service, themes, mainProfileId, syncWindowMaterial, managerHooks, registerIpc, extensionWindows };
 }
 
-module.exports = { createExtensionsWiring, createSelectionEchoGuard, profileIdForPartition, CHANGE_CHANNEL };
+module.exports = { createExtensionsWiring, createSelectionEchoGuard, profileIdForPartition, CHANGE_CHANNEL, THEMES_CHANGE_CHANNEL };

@@ -422,6 +422,15 @@ const browserExtensionsBridge = {
   onInstallRequest: (callback) => subscribe('browser-extensions-install-request', callback),
 };
 
+/** Apparence de la fenêtre : Lasco, Verre ou thème du Chrome Web Store (docs/themes.md). */
+const browserThemesBridge = {
+  version: 1,
+  get: () => ipcRenderer.invoke('browser-themes-get'),
+  setChoice: (payload) => ipcRenderer.invoke('browser-themes-set-choice', payload),
+  uninstall: (payload) => ipcRenderer.invoke('browser-themes-uninstall', payload),
+  onChange: (callback) => subscribe('browser-themes-changed', callback),
+};
+
 const downloadsBridge = {
   list: (payload) => ipcRenderer.invoke('downloads-list', payload),
   pause: (id) => ipcRenderer.invoke('downloads-pause', { id }),
@@ -522,6 +531,7 @@ const desktopBridge = {
   ...(exposePortalBridges && tabWindowInfo.role === 'main' && { driveSync: driveSyncBridge }),
   ...(exposePortalBridges && { downloads: downloadsBridge }),
   ...(exposePortalBridges && !vmMode && { browserExtensions: browserExtensionsBridge }),
+  ...(exposePortalBridges && !vmMode && { browserThemes: browserThemesBridge }),
   ...(exposePortalBridges && !vmMode && { browserImport: browserImportBridge }),
   /**
    * Profils de navigation (docs/browser-profiles.md) : `setContext({ owner, profileId, workspace })` avant les

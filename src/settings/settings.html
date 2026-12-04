@@ -2,7 +2,7 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; script-src 'none'">
 <title>Réglages</title>
 <style>
   :root {
@@ -150,6 +150,31 @@
   .field label { color: var(--muted); font-size: 12px; }
   .engine-form .actions { display: flex; justify-content: flex-end; gap: 8px; align-items: center; }
   .engine-form .actions .hint { margin-right: auto; }
+  .theme-block { border-top: 1px solid var(--edge); padding: 12px 14px 14px; }
+  .theme-head { display: flex; align-items: flex-start; gap: 16px; margin-bottom: 12px; }
+  .theme-head .text { flex: 1; min-width: 0; }
+  .theme-head .label { font-weight: 500; }
+  .theme-head .hint { color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .theme-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 12px; }
+  .theme-card { all: unset; position: relative; display: grid; gap: 6px; border-radius: 10px; cursor: default; }
+  .theme-card:focus-visible .theme-mini { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .theme-card[aria-checked='true'] .theme-mini { box-shadow: 0 0 0 2px var(--accent); }
+  .theme-card .name { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 2px; }
+  .theme-card[aria-checked='true'] .name { font-weight: 500; }
+  .theme-mini { position: relative; height: 78px; border-radius: 9px; overflow: hidden; border: 1px solid var(--edge); background: #121212; display: flex; flex-direction: column; }
+  .theme-mini .strip { height: 15px; display: flex; align-items: flex-end; gap: 3px; padding: 0 6px; background-size: cover; background-position: top left; }
+  .theme-mini .strip i { display: block; width: 34%; height: 10px; border-radius: 4px 4px 0 0; }
+  .theme-mini .strip i + i { width: 22%; opacity: 0.55; background: transparent !important; border: 1px solid currentColor; border-bottom: 0; }
+  .theme-mini .bar { height: 12px; display: flex; align-items: center; padding: 0 6px; }
+  .theme-mini .bar b { display: block; height: 6px; flex: 1; border-radius: 3px; opacity: 0.35; background: currentColor; }
+  .theme-mini .page { flex: 1; background-size: cover; background-position: center; }
+  .theme-mini.glass { background: linear-gradient(135deg, #5b8def 0%, #a86ff0 45%, #f07fa8 100%); }
+  .theme-mini.glass .strip, .theme-mini.glass .bar { background: rgba(255, 255, 255, 0.18); backdrop-filter: blur(6px); color: #fff; }
+  .theme-mini.glass .strip i { background: rgba(255, 255, 255, 0.42); }
+  .theme-mini.glass .page { margin: 0 5px 5px; border-radius: 5px; background: rgba(18, 18, 18, 0.55); }
+  .theme-remove { all: unset; position: absolute; top: 4px; right: 4px; width: 18px; height: 18px; border-radius: 999px; display: none; place-items: center; background: rgba(0, 0, 0, 0.6); color: #fff; }
+  .theme-remove svg { width: 9px; height: 9px; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
+  .theme-card:hover .theme-remove, .theme-remove:focus-visible { display: grid; }
   .badge { font-size: 11px; color: var(--muted); border: 1px solid var(--edge); border-radius: 999px; padding: 0 7px; flex: none; }
   .site-toolbar { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
   .site-search { display: block; flex: 1; }
@@ -221,14 +246,24 @@
         <div class="group">
           <div class="row">
             <div class="text">
-              <div class="label">Thème</div>
+              <div class="label">Mode</div>
               <div class="hint">« Système » suit le réglage clair / sombre de l’ordinateur.</div>
             </div>
-            <div class="segmented" role="group" aria-label="Thème" id="theme">
+            <div class="segmented" role="group" aria-label="Mode" id="theme">
               <button data-value="system">Système</button>
               <button data-value="light">Clair</button>
               <button data-value="dark">Sombre</button>
             </div>
+          </div>
+          <div class="theme-block" id="browserThemeBlock" hidden>
+            <div class="theme-head">
+              <div class="text">
+                <div class="label">Thème</div>
+                <div class="hint">Habille les onglets, la barre d’adresse et le nouvel onglet. Les pages gardent le mode choisi.</div>
+              </div>
+              <button class="link" id="browserThemeStore">Plus de thèmes…</button>
+            </div>
+            <div class="theme-grid" role="radiogroup" aria-label="Thème" id="browserThemeGrid"></div>
           </div>
         </div>
         <h2>Liens</h2>

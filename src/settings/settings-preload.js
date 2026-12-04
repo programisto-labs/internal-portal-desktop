@@ -725,6 +725,87 @@ function renderUpdate(u) {
   $('updateInstall').hidden = u.status !== 'downloaded';
 }
 
+// --- Apparence : thème de la fenêtre (docs/themes.md) ---
+
+const CLOSE_ICON = '<svg viewBox="0 0 10 10"><path d="M2 2l6 6M8 2l-6 6"/></svg>';
+
+/** Petite fenêtre factice : bande d'onglets, barre d'adresse, page. */
+function themeMini({ kind, colors, preview, dark }) {
+  const mini = el('span', `theme-mini${kind === 'glass' ? ' glass' : ''}`);
+  const strip = el('span', 'strip');
+  const bar = el('span', 'bar');
+  const page = el('span', 'page');
+  strip.append(el('i'), el('i'));
+  bar.append(el('b'));
+  if (kind === 'lasco') {
+    const rail = dark ? '#0e0e0e' : '#f5f5f5';
+    const content = dark ? '#121212' : '#ffffff';
+    const fg = dark ? '#f5f5f5' : '#1c1c1e';
+    strip.style.background = rail;
+    strip.style.color = fg;
+    strip.firstChild.style.background = content;
+    bar.style.background = content;
+    bar.style.color = fg;
+    page.style.background = content;
+    mini.style.background = content;
+  } else if (kind === 'chrome' && colors) {
+    strip.style.backgroundColor = colors.frame;
+    if (preview && preview.frame) strip.style.backgroundImage = `url("${preview.frame}")`;
+    strip.style.color = colors.tabBackgroundText;
+    strip.firstChild.style.background = colors.toolbar;
+    bar.style.background = colors.toolbar;
+    bar.style.color = colors.toolbarText;
+    page.style.backgroundColor = colors.ntpBackground;
+    if (preview && preview.ntpBackground) page.style.backgroundImage = `url("${preview.ntpBackground}")`;
+  }
+  mini.append(strip, bar, page);
+  return mini;
+}
+
+function themeCard({ value, name, mini, checked, removable }) {
+  const card = el('button', 'theme-card');
+  card.setAttribute('role', 'radio');
+  card.setAttribute('aria-checked', String(checked));
+  card.title = name;
+  card.append(mini, el('span', 'name', name));
+  card.onclick = async () => {
+    await ipcRenderer.invoke('settings-modal-set-browser-theme', value);
+    render();
+  };
+  if (removable) {
+    const remove = el('button', 'theme-remove');
+    remove.setAttribute('aria-label', `Supprimer le thème ${name}`);
+    remove.innerHTML = CLOSE_ICON;
+    remove.onclick = async (event) => {
+      event.stopPropagation();
+      await ipcRenderer.invoke('settings-modal-uninstall-browser-theme', removable);
+      render();
+    };
+    card.append(remove);
+  }
+  return card;
+}
+
+function renderBrowserThemes(appearance) {
+  $('browserThemeBlock').hidden = !appearance;
+  if (!appearance) return;
+  const dark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+  const grid = $('browserThemeGrid');
+  grid.replaceChildren(
+    themeCard({ value: 'lasco', name: 'Lasco', mini: themeMini({ kind: 'lasco', dark }), checked: appearance.choice === 'lasco' }),
+    themeCard({ value: 'glass', name: 'Verre', mini: themeMini({ kind: 'glass' }), checked: appearance.choice === 'glass' }),
+    ...(appearance.installed || []).map((t) =>
+      themeCard({
+        value: `chrome:${t.id}`,
+        name: t.name,
+        mini: themeMini({ kind: 'chrome', colors: t.colors, preview: t.preview }),
+        checked: appearance.choice === `chrome:${t.id}`,
+        removable: t.id,
+      }),
+    ),
+  );
+}
+
 async function render() {
   const s = await ipcRenderer.invoke('settings-modal-state');
   if (!s) return;
@@ -732,6 +813,7 @@ async function render() {
   for (const b of $('theme').querySelectorAll('button')) {
     b.setAttribute('aria-pressed', String(b.dataset.value === s.general.themeSource));
   }
+  renderBrowserThemes(s.appearance);
   $('openLinksInApp').checked = s.general.openLinksInApp;
   const browser = s.general.defaultBrowser || { available: false };
   $('defaultBrowserRow').hidden = !browser.available;
@@ -837,6 +919,7 @@ window.addEventListener('DOMContentLoaded', () => {
       render();
     };
   }
+  $('browserThemeStore').onclick = () => ipcRenderer.invoke('settings-modal-open-theme-store');
   bindSwitch('openLinksInApp', 'settings-modal-set-open-links');
   $('browserImport').onclick = () => ipcRenderer.invoke('settings-modal-open-browser-import');
   $('defaultBrowserSet').onclick = async () => {
