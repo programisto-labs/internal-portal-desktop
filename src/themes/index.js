@@ -264,6 +264,12 @@ function createThemesService({ electron, userDataDir }) {
     return { ok: true };
   }
 
+  /** Thèmes installés, sans lire les images (page du Chrome Web Store). */
+  function listInstalled(profileId) {
+    const state = load(profileId);
+    return state.installed.map((t) => ({ id: t.id, name: t.name, version: t.version, active: state.choice === `chrome:${t.id}` }));
+  }
+
   /** Choix du profil, sans lire les images (matière de la fenêtre). */
   function getChoice(profileId) {
     return load(profileId).choice;
@@ -280,6 +286,7 @@ function createThemesService({ electron, userDataDir }) {
     uninstall,
     isInstalled,
     getChoice,
+    listInstalled,
     onChange(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);

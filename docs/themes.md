@@ -11,6 +11,8 @@ Desktop garde le thème ; la coquille du portail l'affiche. Sur le web, seuls La
 
 « Ajouter à Lasco » sur une page de thème du Chrome Web Store (ou `browserExtensions.install`) passe par le même téléchargement vérifié que les extensions (CRX3, signatures, SHA-256). Un paquet dont le manifeste a une clé `theme` n'est pas chargé comme extension : il est remis à `src/themes` (`install`), qui le range dans `userData/themes/<profil>/<id>/<version>/` et le rend actif, comme Chrome (pas de demande d'autorisation : un thème n'a aucun droit). Une nouvelle version remplace l'ancienne. Applications : toujours refusées.
 
+Page du store : `chrome.management.getAll` liste aussi les thèmes installés (`type: 'theme'`), donc la page d'un thème installé propose « Supprimer de Lasco » (`chrome.management.uninstall` → `themes.uninstall`), et passe sur ce bouton dès la fin de « Ajouter » (`chrome.management.onInstalled`).
+
 ## Lecture d'un thème (`src/themes/chrome-theme.js`)
 
 - Couleurs lues : `frame`, `frame_inactive`, `toolbar`, `tab_text`, `tab_background_text`, `bookmark_text`, `toolbar_text`, `toolbar_button_icon`, `omnibox_background`, `omnibox_text`, `ntp_background`, `ntp_text`, `ntp_link`. Absentes : déduites (cadre ← couleur moyenne de l'image du cadre ← barre d'outils ← fond du nouvel onglet).

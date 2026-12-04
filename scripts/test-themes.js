@@ -104,6 +104,8 @@ describe('thèmes : état par profil', () => {
     assert.equal(state.active.name, 'Spring Flowers');
     assert.equal(state.active.colors.frame, '#0a783c');
     assert.deepEqual(state.recent, [THEME_ID]);
+    // Page du store : thème listé (bouton « Supprimer »), actif.
+    assert.deepEqual(service.listInstalled('default'), [{ id: THEME_ID, name: 'Spring Flowers', version: '1', active: true }]);
 
     // Autre profil : intact.
     assert.equal(service.getState('owner-bp_0123456789abcdef').choice, 'lasco');
