@@ -6,7 +6,7 @@ const { EventEmitter } = require('node:events');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { HARNESSES, parseHarnessLine, loginMessageFromStderr, paragraphCount } = require('../src/code-harness/harnesses');
+const { HARNESSES, parseHarnessLine, loginMessageFromStderr } = require('../src/code-harness/harnesses');
 const { createHarnessRunner, changedFiles, headCommit } = require('../src/code-harness/runner');
 const { createRunHistory } = require('../src/code-harness/history');
 const { resolveHarnessCommand } = require('../src/code-harness/command');
@@ -57,7 +57,6 @@ describe('harnais de code : lecture des événements', () => {
       item: { type: 'todo_list', items: [{ text: 'A', completed: true }, { text: 'B', completed: false }] },
     }));
     assert.deepEqual(codex, [{ kind: 'plan', items: [{ text: 'A', status: 'done' }, { text: 'B', status: 'todo' }] }]);
-    assert.equal(paragraphCount('Un.\n\nDeux.\n\n\n'), 2);
   });
 
   it('message « non connecté » lu sur stderr : clés Mistral, Cursor, rien pour une autre erreur', () => {

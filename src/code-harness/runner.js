@@ -13,7 +13,7 @@
 
 const crypto = require('crypto');
 const { spawn: spawnDefault, execFile } = require('child_process');
-const { HARNESSES, parseHarnessLine, loginMessageFromStderr, paragraphCount } = require('./harnesses');
+const { HARNESSES, parseHarnessLine, loginMessageFromStderr } = require('./harnesses');
 const { checkAuth: checkAuthDefault, startLogin: startLoginDefault } = require('./auth');
 const { pruneRuns } = require('./history');
 const { resolveHarnessCommand, execHarness, helpFlags } = require('./command');
@@ -170,7 +170,7 @@ function createHarnessRunner({
       startedAt: run.startedAt,
       steps: run.steps.slice(-40),
       text: clip(run.text, 4000),
-      // Paragraphes écrits depuis le début : `para` d'une étape dit après lequel elle vient (affichage intercalé).
+      // Textes écrits depuis le début : `para` d'une étape dit après lequel elle vient (affichage intercalé).
       textCount: run.textCount || 0,
       ...(run.plan ? { plan: run.plan } : {}),
       ...(run.result !== undefined ? { result: run.result } : {}),
@@ -419,7 +419,8 @@ function createHarnessRunner({
           run.plan = event.items;
           emit({ type: 'plan', runId: run.runId, plan: event.items });
         } else if (event.kind === 'text') {
-          run.textCount = (run.textCount || 0) + paragraphCount(event.text);
+          // Un événement de texte = un paragraphe du fil (texte envoyé à la page, espaces resserrés).
+          run.textCount = (run.textCount || 0) + 1;
           run.lastText = event.text;
           run.text = `${run.text}${run.text ? '\n\n' : ''}${event.text}`.slice(-MAX_TEXT);
           emit({ type: 'text', runId: run.runId, text: clip(event.text, 4000) });

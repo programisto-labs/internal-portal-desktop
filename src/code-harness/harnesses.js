@@ -131,13 +131,6 @@ function planFromTool(name, input) {
   return items.length ? { kind: 'plan', items } : null;
 }
 
-/** Pur : nombre de paragraphes d'un texte, découpé comme l'affichage (`\n\n`). */
-function paragraphCount(text) {
-  return String(text || '')
-    .split('\n\n')
-    .filter((part) => part.trim()).length;
-}
-
 /**
  * Pur : événements communs pour une ligne JSON d'un harnais.
  * `{ kind: 'session', id }`, `{ kind: 'text', text }`, `{ kind: 'step', text }`,
@@ -248,4 +241,4 @@ function loginMessageFromStderr(stderr) {
   return lines.length ? clip(lines[lines.length - 1], 300) : null;
 }
 
-module.exports = { HARNESSES, parseHarnessLine, loginMessageFromStderr, paragraphCount, LOGIN_RE };
+module.exports = { HARNESSES, parseHarnessLine, loginMessageFromStderr, LOGIN_RE };
