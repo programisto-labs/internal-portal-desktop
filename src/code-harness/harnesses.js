@@ -33,6 +33,9 @@ const HARNESSES = {
         ...(sessionId ? ['--resume', sessionId] : []),
       ];
     },
+    // Worktree natif (`.claude/worktrees/<nom>`, fichiers de `.worktreeinclude` recopiés), parti de la branche
+    // courante du projet comme ceux de Codex et Cursor (par défaut, Claude part de la branche par défaut du dépôt).
+    worktreeArgs: (name) => ['--worktree', name, '--settings', JSON.stringify({ worktree: { baseRef: 'head' } })],
   },
   codex: {
     id: 'codex',
@@ -68,6 +71,8 @@ const HARNESSES = {
         ...(sessionId ? ['--resume', sessionId] : []),
       ];
     },
+    // Worktree natif (`~/.cursor/worktrees/<dépôt>/<nom>`, préparation de `.cursor/worktrees.json`), parti de HEAD.
+    worktreeArgs: (name) => ['--worktree', name],
   },
   vibe: {
     id: 'vibe',

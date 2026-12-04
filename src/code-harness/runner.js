@@ -18,6 +18,7 @@ const { checkAuth: checkAuthDefault, startLogin: startLoginDefault } = require('
 const { pruneRuns } = require('./history');
 const { resolveHarnessCommand, execHarness, helpFlags } = require('./command');
 const fs = require('fs');
+const { planWorktree, nativeWorktreePath, createGitWorktree, readWorktree, excludeLocally } = require('./worktree');
 const { parseAttachments, stageAttachments: stageAttachmentsDefault, promptWithAttachments, cleanupStaleAttachments } = require('./attachments');
 
 const ID_RE = /^[A-Za-z0-9_.:-]{1,128}$/;
@@ -93,6 +94,16 @@ function createHarnessRunner({
   stageAttachments = stageAttachmentsDefault,
   /** Ménage des dossiers de pièces jointes anciens ; `false` dans les tests. */
   cleanupAttachments = cleanupStaleAttachments,
+  /** Dossier des worktrees créés par Desktop (Codex, Vibe) ; absent = pas de worktree créé par Desktop. */
+  worktreesDir = null,
+  /** Création d'un worktree par Desktop (`worktree.js`), remplaçable dans les tests. */
+  createWorktree = createGitWorktree,
+  /** Branche et commit de départ d'un worktree (`worktree.js`). */
+  inspectWorktree = readWorktree,
+  /** Le dossier existe-t-il (reprise du worktree d'une conversation) ? */
+  pathExists = fs.existsSync,
+  /** Exclusion locale git (`.git/info/exclude`) du dossier des worktrees de Claude Code. */
+  excludeFromGit = excludeLocally,
 }) {
   const runs = new Map();
   if (cleanupAttachments) {
@@ -173,6 +184,8 @@ function createHarnessRunner({
       // Textes écrits depuis le début : `para` d'une étape dit après lequel elle vient (affichage intercalé).
       textCount: run.textCount || 0,
       ...(run.plan ? { plan: run.plan } : {}),
+      // Copie de travail de l'exécution (un autre harnais occupait le dossier du projet).
+      ...(run.worktree?.path ? { worktree: { name: run.worktree.name, path: run.worktree.path, branch: run.worktree.branch || null } } : {}),
       ...(run.result !== undefined ? { result: run.result } : {}),
       ...(run.authState ? { authState: run.authState } : {}),
       // Fil du chat qui a lancé l'exécution, et qui l'a lancée : l'outil de l'agent ou la carte (relance, suite).
@@ -314,10 +327,31 @@ function createHarnessRunner({
       return { ok: false, status: 'denied', error: { code: 'denied', message: 'Refusé par l’utilisateur.' } };
     }
 
+    // Un autre harnais travaille déjà dans le dossier du projet : celui-ci part dans un worktree (natif pour
+    // Claude Code et Cursor, créé par Desktop sinon). Une conversation retrouve le sien. Décidé avant `runs.set`,
+    // sans attente entre les deux : deux lancements simultanés ne prennent jamais tous les deux le dossier.
+    const placement = planWorktree({
+      harness,
+      projectId: req.projectId,
+      conversationId: conversationOf(req),
+      runs: runs.values(),
+      nativeSupported: harness === 'claude-code' || harness === 'cursor',
+      exists: pathExists,
+    });
+    if (placement.mode === 'git' && !worktreesDir) placement.mode = 'none';
+    let worktree = null;
+    if (placement.mode === 'reuse') worktree = { ...placement.worktree };
+    else if (placement.mode === 'native') {
+      worktree = { name: placement.name, path: nativeWorktreePath(harness, project.root, placement.name), branch: null, createdBy: harness };
+    } else if (placement.mode === 'git') {
+      worktree = { name: placement.name, path: null, branch: `lasco/${placement.name}`, createdBy: 'lasco' };
+    }
+
     const run = {
       runId: `h_${crypto.randomBytes(8).toString('hex')}`,
       requestId: req.requestId,
       request: { ...baseReq, prompt },
+      ...(worktree ? { worktree } : {}),
       harness,
       projectId: req.projectId,
       projectName: project.name,
@@ -367,17 +401,42 @@ function createHarnessRunner({
         .catch(() => null);
       if (permission) Object.assign(env, permission.env || {});
     }
-    const baseCommit = await readHead(project.root, env).catch(() => null);
     const resolved = resolveCommand(def.bin, env);
     const flags = def.probeHelp && !resolved.error ? await probeFlags(def.bin, env).catch(() => null) : null;
     const supports = (flag) => (flags ? flags.has(flag) : true);
-    const args = def.args({ prompt, sessionId: run.sessionId, cwd: project.root, permission, supports });
+    // Cursor trop ancien pour `--worktree` : worktree créé par Desktop.
+    if (placement.mode === 'native' && def.worktreeArgs && !supports('--worktree') && worktreesDir) {
+      placement.mode = 'git';
+      run.worktree = { name: placement.name, path: null, branch: `lasco/${placement.name}`, createdBy: 'lasco' };
+    }
+    if (placement.mode === 'git') {
+      const created = await createWorktree({ root: project.root, name: placement.name, baseDir: worktreesDir, env }).catch(() => ({ ok: false }));
+      if (created.ok) run.worktree = created.worktree;
+      else {
+        // Pas de worktree possible (dépôt sans commit…) : on prévient, puis on travaille dans le dossier du projet.
+        delete run.worktree;
+        const text = `Copie de travail impossible (${clip(created.message || 'git', 120)}) : travail dans le dossier du projet`;
+        run.steps.push({ at: now(), text, para: 0 });
+        emit({ type: 'step', runId: run.runId, text, para: 0 });
+      }
+    }
+    const native = placement.mode === 'native' && run.worktree;
+    if (native && harness === 'claude-code') await excludeFromGit(project.root, '.claude/worktrees/', env).catch(() => false);
+    // Dossier de travail : le worktree s'il existe déjà (repris ou créé par Desktop), sinon le projet (un harnais
+    // qui crée le sien y part de lui-même avec `--worktree`).
+    const workDir = run.worktree?.path && !native ? run.worktree.path : project.root;
+    const baseCommit = await readHead(workDir, env).catch(() => null);
+    if (run.worktree) emit({ type: 'started', run: view(run) });
+    const args = [
+      ...def.args({ prompt, sessionId: run.sessionId, cwd: workDir, permission, supports }),
+      ...(native && def.worktreeArgs ? def.worktreeArgs(run.worktree.name) : []),
+    ];
     return new Promise((resolve) => {
       let child = null;
       if (!resolved.error) {
         try {
           child = spawnImpl(resolved.command, [...resolved.prefixArgs, ...args], {
-            cwd: project.root,
+            cwd: workDir,
             env,
             stdio: ['ignore', 'pipe', 'pipe'],
             detached: process.platform !== 'win32',
@@ -411,7 +470,10 @@ function createHarnessRunner({
         else if (event.kind === 'login_required') run.loginRequired = event.text;
         else if (event.kind === 'step') {
           // Chemins affichés relatifs au projet.
-          event = { ...event, text: event.text.split(`${project.root}/`).join('').split(`${project.root}\\`).join('') };
+          const roots = [run.worktree?.path, project.root].filter(Boolean);
+          let shown = event.text;
+          for (const root of roots) shown = shown.split(`${root}/`).join('').split(`${root}\\`).join('');
+          event = { ...event, text: shown };
           run.steps.push({ at: now(), text: event.text, para: run.textCount || 0 });
           if (run.steps.length > MAX_STEPS) run.steps.shift();
           emit({ type: 'step', runId: run.runId, text: event.text, para: run.textCount || 0 });
@@ -447,7 +509,18 @@ function createHarnessRunner({
         // Demandes encore affichées : refusées, jeton retiré.
         permission?.dispose();
         if (buffer.trim()) for (const event of parseHarnessLine(harness, buffer.trim())) handle(event);
-        const files = await listFiles(project.root, env, baseCommit).catch(() => []);
+        // Worktree créé par le harnais : branche et commit de départ relus maintenant qu'il existe.
+        let filesDir = workDir;
+        let filesBase = baseCommit;
+        if (run.worktree?.path && pathExists(run.worktree.path)) {
+          filesDir = run.worktree.path;
+          const info = await inspectWorktree(run.worktree.path, env).catch(() => null);
+          if (info?.branch) run.worktree = { ...run.worktree, branch: info.branch };
+          if (native) filesBase = info?.base || null;
+        } else if (native) {
+          delete run.worktree;
+        }
+        const files = await listFiles(filesDir, env, filesBase).catch(() => []);
         const stopped = run.status === 'stopped' || run.status === 'timeout';
         // Clé ou connexion refusée écrite seulement sur stderr (Vibe, Cursor) : « non connecté », pas une erreur brute.
         if (!stopped && code !== 0 && !run.loginRequired) {
@@ -488,7 +561,13 @@ function createHarnessRunner({
           ok,
           status: ok ? 'completed' : run.status,
           requestId: run.requestId,
-          result: { runId: run.runId, harness, project: project.name, ...run.result },
+          result: {
+            runId: run.runId,
+            harness,
+            project: project.name,
+            ...run.result,
+            ...(run.worktree?.path ? { worktree: { path: run.worktree.path, branch: run.worktree.branch || null } } : {}),
+          },
           ...(ok ? {} : { error: { code: run.status, message: summary } }),
         });
       });
