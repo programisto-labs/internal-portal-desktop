@@ -192,11 +192,38 @@ function createExtensionsWiring({ electron, userDataDir, chromeVersion, portalWi
     };
   }
 
+  /**
+   * Matière native de la fenêtre (macOS) : Verre veut voir le bureau et les autres apps à travers
+   * la coquille, donc un flou léger (`under-window`) au lieu de la barre latérale teintée de macOS
+   * (`sidebar`, matière de toujours). Windows garde Mica, Linux n'a pas de flou.
+   */
+  function syncWindowMaterial(entry) {
+    if (process.platform !== 'darwin' || !entry || !entry.win || entry.win.isDestroyed()) return;
+    if (entry.isPrivate || (entry.tabManager && entry.tabManager.isPrivate)) return;
+    let profileId = DEFAULT_PROFILE_ID;
+    try {
+      const ctx = entry.tabManager && entry.tabManager.browserSession ? service.contextFor(entry.tabManager.browserSession()) : null;
+      if (ctx) profileId = ctx.profileId;
+      else if (entry.browserContext && entry.browserContext.profileId) profileId = profileIdForPartition(entry.browserContext.partition);
+    } catch (_) {
+      // Contexte pas encore posé : profil par défaut.
+    }
+    const material = themes.getChoice(profileId) === 'glass' ? 'under-window' : 'sidebar';
+    if (entry.vibrancyMaterial === material) return;
+    entry.vibrancyMaterial = material;
+    try {
+      entry.win.setVibrancy(material);
+    } catch (_) {
+      // Fenêtre sans flou (ancienne version de macOS) : rien à faire.
+    }
+  }
+
   // Thèmes (docs/themes.md) : chaque fenêtre relit l'apparence de son profil.
   themes.onChange(({ profileId }) => {
     for (const entry of portalWindows.values()) {
       if (!entry.win || entry.win.isDestroyed()) continue;
       entry.win.webContents.send(THEMES_CHANGE_CHANNEL, { profileId });
+      syncWindowMaterial(entry);
     }
   });
 
@@ -271,7 +298,7 @@ function createExtensionsWiring({ electron, userDataDir, chromeVersion, portalWi
     handle('browser-themes-uninstall', ({ ctx }, { id }) => themes.uninstall(ctx.profileId, id));
   }
 
-  return { service, themes, mainProfileId, managerHooks, registerIpc, extensionWindows };
+  return { service, themes, mainProfileId, syncWindowMaterial, managerHooks, registerIpc, extensionWindows };
 }
 
 module.exports = { createExtensionsWiring, createSelectionEchoGuard, profileIdForPartition, CHANGE_CHANNEL, THEMES_CHANGE_CHANNEL };

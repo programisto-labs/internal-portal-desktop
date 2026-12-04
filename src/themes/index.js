@@ -264,6 +264,11 @@ function createThemesService({ electron, userDataDir }) {
     return { ok: true };
   }
 
+  /** Choix du profil, sans lire les images (matière de la fenêtre). */
+  function getChoice(profileId) {
+    return load(profileId).choice;
+  }
+
   function isInstalled(profileId, id) {
     return load(profileId).installed.some((t) => t.id === id);
   }
@@ -274,6 +279,7 @@ function createThemesService({ electron, userDataDir }) {
     install,
     uninstall,
     isInstalled,
+    getChoice,
     onChange(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);

@@ -3852,6 +3852,7 @@ function registerWindowIPC() {
       entry.browserContext = next;
       // Apparence par profil (docs/themes.md) : la coquille relit celle du nouveau profil.
       if (!entry.win.isDestroyed()) entry.win.webContents.send(THEMES_CHANGE_CHANNEL, { profileId: next.profileId });
+      if (extensionsWiring) extensionsWiring.syncWindowMaterial(entry);
     }
     return { ok: true, profileId: next.profileId, workspace: next.workspace };
   });

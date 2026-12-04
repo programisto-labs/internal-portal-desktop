@@ -30,7 +30,8 @@ Ligne « Mode », puis une grille « Thème » : Lasco, Verre et chaque thème i
 
 ## Côté portail
 
-- Mode Verre : la fenêtre est déjà transparente (`vibrancy: 'sidebar'` sur macOS, Mica sur Windows) ; la coquille rend le cadre et les colonnes translucides.
+- Mode Verre : la fenêtre est déjà transparente (Mica sur Windows). Sur macOS, Desktop passe le flou natif de la matière `sidebar` (teintée) à `under-window` (légère) pour que le bureau et les autres apps se voient à travers la coquille (`syncWindowMaterial`, à chaque changement de thème ou de profil de la fenêtre). La coquille rend le cadre et les colonnes translucides.
+- Thème avec une photo de nouvel onglet : la photo devient le fond de toute la fenêtre (voir le portail).
 - Thème Chrome : couleur du cadre (barre latérale, barre d'onglets) ; image du cadre posée en haut à la hauteur de la barre d'onglets, répétée en largeur ; couleurs de la barre d'outils sur l'onglet actif et la barre d'adresse ; image du nouvel onglet, avec ses blocs en verre dépoli. Les pages gardent le mode clair ou sombre choisi.
 - Code : `apps/frontend/lib/portal-tabs/browser-theme.ts`, `components/appearance/`, bloc « Thème de la fenêtre » de `globals.css` (dépôt `internal-portal`).
 
