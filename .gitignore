@@ -12,3 +12,10 @@ build/entitlements.mac.passkeys.plist
 # Client TanStack produit par scripts/bundle-front.mjs (embarqué au packaging, pas versionné)
 /resources/front/**
 !/resources/front/.gitkeep
+
+# My Drive à la demande : binaires compilés (scripts/build-file-provider.mjs)
+build/native/
+build/fileprovider.provisionprofile
+native/linux/drive-fuse/build/
+native/windows/cloud-files/build/
+build/entitlements.fileprovider.signed.plist

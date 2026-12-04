@@ -12,5 +12,10 @@
     <true/>
     <key>com.apple.security.device.camera</key>
     <true/>
+    <!-- My Drive à la demande (docs/drive-on-demand.md) : conteneur partagé avec l'extension File Provider. -->
+    <key>com.apple.security.application-groups</key>
+    <array>
+      <string>48UZ7QZ7W5.fr.lasco.desktop</string>
+    </array>
   </dict>
 </plist>

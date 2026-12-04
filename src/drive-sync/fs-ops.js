@@ -3,9 +3,10 @@
 /**
  * Écritures disque de la synchronisation My Drive (internal-portal#2399).
  *
- * Non destructif : on crée des fichiers, jamais on n'écrase ni ne supprime. Tout chemin est
- * relatif au dossier choisi dans les réglages et y reste confiné : segments vérifiés, aucun
- * lien symbolique traversé, `realpath` du parent revérifié avant chaque écriture.
+ * Miroir de My Drive : on crée, déplace et met à la corbeille du système (jamais de suppression
+ * définitive d'un fichier, jamais d'écrasement). Tout chemin est relatif au dossier choisi dans
+ * les réglages et y reste confiné : segments vérifiés, aucun lien symbolique traversé, `realpath`
+ * du parent revérifié avant chaque opération.
  */
 const crypto = require('crypto');
 const fs = require('fs');
@@ -16,6 +17,9 @@ const { pipeline } = require('stream/promises');
 const PART_SUFFIX = '.lasco-part';
 const MAX_FILE_BYTES = 5 * 1024 * 1024 * 1024;
 const DOWNLOAD_TIMEOUT_MS = 10 * 60 * 1000;
+const MAX_LIST_ENTRIES = 50000;
+/** Fichiers du système, jamais listés ni gardés : un dossier qui ne contient qu'eux est vide. */
+const SYSTEM_FILES = new Set(['.DS_Store', 'Thumbs.db', 'desktop.ini', 'Icon\r']);
 
 class DriveSyncError extends Error {
   constructor(code, message) {
@@ -57,7 +61,13 @@ function isWithin(root, target) {
   return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
 }
 
-function createDriveSyncFsOps({ manifestDir, fsp = fs.promises, fetchImpl = globalThis.fetch, allowHttp = false } = {}) {
+function createDriveSyncFsOps({
+  manifestDir,
+  fsp = fs.promises,
+  fetchImpl = globalThis.fetch,
+  allowHttp = false,
+  trashItem = null,
+} = {}) {
   async function realRoot(root) {
     if (typeof root !== 'string' || !path.isAbsolute(root)) throw new DriveSyncError('folder-not-found');
     const real = await fsp.realpath(root);
@@ -200,6 +210,128 @@ function createDriveSyncFsOps({ manifestDir, fsp = fs.promises, fetchImpl = glob
     }
   }
 
+  /**
+   * Contenu du dossier (fichiers et dossiers, chemins relatifs POSIX), sans suivre de lien
+   * symbolique. Ignore les fichiers du système et les téléchargements en cours.
+   */
+  async function list(root) {
+    try {
+      const base = await realRoot(root);
+      const files = [];
+      const dirs = [];
+      let count = 0;
+      const walk = async (abs, rel) => {
+        const entries = await fsp.readdir(abs, { withFileTypes: true });
+        for (const e of entries) {
+          if (++count > MAX_LIST_ENTRIES) throw new DriveSyncError('unknown', 'too-many-entries');
+          const name = e.name;
+          if (SYSTEM_FILES.has(name) || name.endsWith(PART_SUFFIX) || name.startsWith('.lasco-write-test-')) continue;
+          const childRel = rel ? `${rel}/${name}` : name;
+          if (!isConfinedRelativePath(childRel)) continue;
+          if (e.isSymbolicLink()) continue;
+          if (e.isDirectory()) {
+            dirs.push(childRel);
+            await walk(path.join(abs, name), childRel);
+          } else if (e.isFile()) {
+            const st = await fsp.lstat(path.join(abs, name));
+            files.push({ relativePath: childRel, size: st.size });
+          }
+        }
+      };
+      await walk(base, '');
+      return { ok: true, files, dirs };
+    } catch (err) {
+      return { ok: false, error: errorCode(err) };
+    }
+  }
+
+  /** Fichier ordinaire (pas un lien) au chemin donné, ou null. */
+  async function regularFile(root, relativePath) {
+    const { dir, name } = await walkParents(root, relativePath, { create: false });
+    if (!dir) return null;
+    try {
+      const st = await fsp.lstat(path.join(dir, name));
+      return st.isFile() ? { abs: path.join(dir, name), st } : null;
+    } catch (err) {
+      if (err && err.code === 'ENOENT') return null;
+      throw err;
+    }
+  }
+
+  /**
+   * Déplace / renomme un fichier dans le dossier. Jamais d'écrasement : destination prise →
+   * `exists` (sauf même fichier, renommage de casse sur un disque insensible à la casse).
+   */
+  async function move({ root, from, to }) {
+    try {
+      const src = await regularFile(root, from);
+      if (!src) return { ok: false, error: 'not-found' };
+      const { dir, name } = await walkParents(root, to, { create: true });
+      const dest = path.join(dir, name);
+      try {
+        const st = await fsp.lstat(dest);
+        if (!(st.ino === src.st.ino && st.dev === src.st.dev)) return { ok: false, error: 'exists' };
+      } catch (err) {
+        if (!err || err.code !== 'ENOENT') throw err;
+      }
+      await fsp.rename(src.abs, dest);
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: errorCode(err) };
+    }
+  }
+
+  /** Met un fichier à la corbeille du système (récupérable), jamais de suppression définitive. */
+  async function trash({ root, relativePath }) {
+    try {
+      if (typeof trashItem !== 'function') return { ok: false, error: 'desktop-unavailable' };
+      const src = await regularFile(root, relativePath);
+      if (!src) return { ok: true, missing: true };
+      await trashItem(src.abs);
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: errorCode(err) };
+    }
+  }
+
+  /** Crée un dossier (et ses parents) dans le dossier synchronisé. */
+  async function mkdir({ root, relativePath }) {
+    try {
+      const { dir, name } = await walkParents(root, relativePath, { create: true });
+      const abs = path.join(dir, name);
+      try {
+        await fsp.mkdir(abs);
+      } catch (err) {
+        if (!err || err.code !== 'EEXIST') throw err;
+      }
+      const st = await fsp.lstat(abs);
+      if (st.isSymbolicLink() || !st.isDirectory()) return { ok: false, error: 'exists' };
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: errorCode(err) };
+    }
+  }
+
+  /** Retire un dossier vide (fichiers du système mis à part) ; jamais un dossier qui contient un fichier. */
+  async function removeEmptyDir({ root, relativePath }) {
+    try {
+      const { dir, name } = await walkParents(root, relativePath, { create: false });
+      if (!dir) return { ok: true, missing: true };
+      const abs = path.join(dir, name);
+      const st = await fsp.lstat(abs).catch(() => null);
+      if (!st) return { ok: true, missing: true };
+      if (st.isSymbolicLink() || !st.isDirectory()) return { ok: false, error: 'not-empty' };
+      const entries = await fsp.readdir(abs);
+      if (entries.some((e) => !SYSTEM_FILES.has(e))) return { ok: false, error: 'not-empty' };
+      for (const e of entries) await fsp.unlink(path.join(abs, e)).catch(() => undefined);
+      await fsp.rmdir(abs);
+      return { ok: true };
+    } catch (err) {
+      if (err && (err.code === 'ENOTEMPTY' || err.code === 'EEXIST')) return { ok: false, error: 'not-empty' };
+      return { ok: false, error: errorCode(err) };
+    }
+  }
+
   /** Manifeste rangé dans les données de Lasco, pas dans le dossier de l'utilisateur. */
   function manifestPath(userId, root) {
     const key = crypto.createHash('sha256').update(`${userId}\0${root}`).digest('hex').slice(0, 32);
@@ -230,7 +362,7 @@ function createDriveSyncFsOps({ manifestDir, fsp = fs.promises, fetchImpl = glob
     }
   }
 
-  return { validateFolder, stat, writeFile, readManifest, writeManifest };
+  return { validateFolder, stat, writeFile, readManifest, writeManifest, list, move, trash, mkdir, removeEmptyDir };
 }
 
 /** Ne garde du manifeste envoyé par la page que des entrées bien formées et confinées. */
