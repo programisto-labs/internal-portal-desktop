@@ -9,6 +9,7 @@ const path = require('path');
 const { HARNESSES, parseHarnessLine, loginMessageFromStderr } = require('../src/code-harness/harnesses');
 const { createHarnessRunner, changedFiles, headCommit } = require('../src/code-harness/runner');
 const { createRunHistory } = require('../src/code-harness/history');
+const { planWorktree, intersectIncluded, nativeWorktreePath, createGitWorktree, readWorktree, excludeLocally } = require('../src/code-harness/worktree');
 const { resolveHarnessCommand } = require('../src/code-harness/command');
 const { createHarnessPermissions, PERMISSION_TOOL } = require('../src/code-harness/permissions');
 const { isReadOnlyCommand } = require('../src/code-harness/read-only-command');
@@ -38,6 +39,40 @@ function fakeChild() {
 }
 
 describe('harnais de code : lecture des événements', () => {
+  it('worktree : rien si le projet est libre, natif ou créé par Desktop sinon, repris par la conversation', () => {
+    const busy = [{ projectId: 'p1', status: 'running' }];
+    assert.equal(planWorktree({ harness: 'codex', projectId: 'p1', runs: [], nativeSupported: false }).mode, 'none');
+    // Un harnais déjà dans son worktree n'occupe pas le dossier du projet.
+    assert.equal(planWorktree({ harness: 'codex', projectId: 'p1', runs: [{ ...busy[0], worktree: { path: '/w' } }], nativeSupported: false }).mode, 'none');
+    assert.equal(planWorktree({ harness: 'claude-code', projectId: 'p1', runs: busy, nativeSupported: true }).mode, 'native');
+    assert.equal(planWorktree({ harness: 'codex', projectId: 'p1', runs: busy, nativeSupported: false }).mode, 'git');
+    const previous = [{ projectId: 'p1', conversationId: 'c', status: 'done', startedAt: 1, worktree: { path: '/w', name: 'n' } }];
+    assert.equal(planWorktree({ harness: 'codex', projectId: 'p1', conversationId: 'c', runs: previous, nativeSupported: false, exists: () => true }).mode, 'reuse');
+    assert.equal(planWorktree({ harness: 'codex', projectId: 'p1', conversationId: 'c', runs: previous, nativeSupported: false, exists: () => false }).mode, 'none');
+    assert.deepEqual(intersectIncluded(['.env', 'src/a.ts', '../x'], ['.env', '../x']), ['.env']);
+  });
+
+  it('plan : TodoWrite de Claude Code et liste de Codex deviennent un plan, pas une étape', () => {
+    const claude = parseHarnessLine('claude-code', JSON.stringify({
+      type: 'assistant',
+      message: { content: [{ type: 'tool_use', name: 'TodoWrite', input: { todos: [
+        { content: 'Lire le code', status: 'completed' },
+        { content: 'Corriger', status: 'in_progress' },
+        { content: 'Tester', status: 'pending' },
+      ] } }] },
+    }));
+    assert.deepEqual(claude, [{ kind: 'plan', items: [
+      { text: 'Lire le code', status: 'done' },
+      { text: 'Corriger', status: 'doing' },
+      { text: 'Tester', status: 'todo' },
+    ] }]);
+    const codex = parseHarnessLine('codex', JSON.stringify({
+      type: 'item.updated',
+      item: { type: 'todo_list', items: [{ text: 'A', completed: true }, { text: 'B', completed: false }] },
+    }));
+    assert.deepEqual(codex, [{ kind: 'plan', items: [{ text: 'A', status: 'done' }, { text: 'B', status: 'todo' }] }]);
+  });
+
   it('message « non connecté » lu sur stderr : clés Mistral, Cursor, rien pour une autre erreur', () => {
     assert.match(loginMessageFromStderr('Error: Missing MISTRAL_API_KEY environment variable for mistral provider'), /MISTRAL_API_KEY/);
     assert.match(loginMessageFromStderr("Error: Authentication required. Please run 'agent login' first"), /Authentication required/);
@@ -134,6 +169,7 @@ describe('harnais de code : exécutions', () => {
       readHead: async () => null,
       checkAuth: async () => ({ state: 'ok' }),
       probeFlags: async () => null,
+      excludeFromGit: async () => true,
       ...overrides,
     });
   const request = (extra = {}) => ({ requestId: 'call_1', userId: 'u1', agentId: 'a1', agentName: 'Dev', projectId: 'p1', harness: 'claude-code', prompt: 'Ajoute un test', ...extra });
@@ -176,7 +212,6 @@ describe('harnais de code : exécutions', () => {
       { type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Write', input: { file_path: 'test.sh' } }] } },
       { type: 'result', result: 'Script ajouté.', is_error: false, session_id: 's-9' },
     );
-    assert.equal((await runner.start(request({ requestId: 'call_2' }))).error.code, 'busy');
     child.end(0);
     const res = await pending;
     assert.equal(res.ok, true);
@@ -185,6 +220,85 @@ describe('harnais de code : exécutions', () => {
     assert.equal(res.result.sessionId, 's-9');
     assert.deepEqual(events.map((e) => e.type), ['started', 'step', 'done']);
     assert.equal(events[1].text, 'Write · test.sh');
+  });
+
+  it('lance plusieurs harnais en même temps : le second part dans son worktree (natif pour Claude Code)', async () => {
+    const runner = mk({ pathExists: () => false });
+    const first = runner.start(request());
+    await tick();
+    const firstChild = child;
+    assert.ok(!firstChild.spawned.args.includes('--worktree'));
+    const second = runner.start(request({ requestId: 'call_2' }));
+    await tick();
+    assert.notEqual(child, firstChild);
+    assert.equal(child.spawned.opts.cwd, '/tmp/demo');
+    const name = child.spawned.args[child.spawned.args.indexOf('--worktree') + 1];
+    assert.match(name, /^lasco-[a-f0-9]{10}$/);
+    assert.match(child.spawned.args[child.spawned.args.indexOf('--settings') + 1], /"baseRef":"head"/);
+    assert.equal(runner.list().filter((r) => r.status === 'running').length, 2);
+    firstChild.feed({ type: 'result', result: 'Un.', is_error: false });
+    firstChild.end(0);
+    child.feed({ type: 'result', result: 'Deux.', is_error: false });
+    child.end(0);
+    assert.equal((await first).result.summary, 'Un.');
+    assert.equal((await second).result.summary, 'Deux.');
+  });
+
+  it('Codex pendant un autre harnais : worktree créé par Desktop, lancé dedans, fichiers lus dedans', async () => {
+    const created = [];
+    const listed = [];
+    const runner = mk({
+      worktreesDir: '/tmp/wt',
+      pathExists: (p) => p === '/tmp/wt/x/lasco-1',
+      createWorktree: async ({ root, name, baseDir }) => {
+        created.push({ root, name, baseDir });
+        return { ok: true, worktree: { name, path: '/tmp/wt/x/lasco-1', branch: `lasco/${name}`, createdBy: 'lasco' } };
+      },
+      inspectWorktree: async () => ({ branch: 'lasco/x', base: null }),
+      listFiles: async (dir) => {
+        listed.push(dir);
+        return [];
+      },
+    });
+    const first = runner.start(request());
+    await tick();
+    const firstChild = child;
+    const second = runner.start(request({ requestId: 'call_2', harness: 'codex' }));
+    await tick();
+    await tick();
+    assert.equal(created.length, 1);
+    assert.equal(created[0].root, '/tmp/demo');
+    assert.equal(child.spawned.opts.cwd, '/tmp/wt/x/lasco-1');
+    assert.equal(child.spawned.args[child.spawned.args.indexOf('-C') + 1], '/tmp/wt/x/lasco-1');
+    child.end(0);
+    const res = await second;
+    assert.equal(listed[listed.length - 1], '/tmp/wt/x/lasco-1');
+    assert.deepEqual(res.result.worktree, { path: '/tmp/wt/x/lasco-1', branch: 'lasco/x' });
+    firstChild.end(0);
+    await first;
+  });
+
+  it('une conversation reprend son worktree, sans en recréer', async () => {
+    const conversationId = 'a'.repeat(24);
+    const runner = mk({ pathExists: () => true, inspectWorktree: async () => ({ branch: 'worktree-lasco-1', base: null }) });
+    const busy = runner.start(request());
+    await tick();
+    const busyChild = child;
+    const one = runner.start(request({ requestId: 'call_2', conversationId }));
+    await tick();
+    const wtName = child.spawned.args[child.spawned.args.indexOf('--worktree') + 1];
+    child.end(0);
+    const firstRes = await one;
+    assert.equal(firstRes.result.worktree.path, nativeWorktreePath('claude-code', '/tmp/demo', wtName));
+    busyChild.end(0);
+    await busy;
+    // Plus personne dans le projet : la suite du thread reste quand même dans son worktree.
+    const again = runner.start(request({ requestId: 'call_3', conversationId }));
+    await tick();
+    assert.equal(child.spawned.opts.cwd, firstRes.result.worktree.path);
+    assert.ok(!child.spawned.args.includes('--worktree'));
+    child.end(0);
+    await again;
   });
 
   it('Cursor ancien : --trust non passé s’il est absent de --help, message de mise à jour si une option est refusée', async () => {
@@ -977,5 +1091,38 @@ describe('fichiers changés par une exécution', () => {
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }
+  });
+});
+
+describe('worktree créé par Desktop (vrai dépôt git)', () => {
+  it('branche lasco/<nom> partie de HEAD, .env recopié via .worktreeinclude, commit de départ relu', async () => {
+    const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'lasco-wt-')));
+    const repo = path.join(tmp, 'repo');
+    const sh = (args, cwd = repo) => require('child_process').execFileSync('git', args, { cwd, stdio: 'pipe' }).toString().trim();
+    fs.mkdirSync(repo);
+    sh(['init', '-q']);
+    sh(['config', 'user.email', 't@t']);
+    sh(['config', 'user.name', 't']);
+    fs.writeFileSync(path.join(repo, 'a.txt'), 'a');
+    fs.writeFileSync(path.join(repo, '.gitignore'), '.env\nnode_modules/\n');
+    fs.writeFileSync(path.join(repo, '.worktreeinclude'), '.env\n');
+    sh(['add', '.']);
+    sh(['commit', '-qm', 'init']);
+    fs.writeFileSync(path.join(repo, '.env'), 'SECRET=1');
+    fs.mkdirSync(path.join(repo, 'node_modules'));
+    fs.writeFileSync(path.join(repo, 'node_modules', 'x.js'), '');
+    const head = sh(['rev-parse', 'HEAD']);
+    const res = await createGitWorktree({ root: repo, name: 'lasco-0123456789', baseDir: path.join(tmp, 'wts'), env: process.env });
+    assert.equal(res.ok, true);
+    assert.equal(res.worktree.branch, 'lasco/lasco-0123456789');
+    assert.equal(fs.readFileSync(path.join(res.worktree.path, '.env'), 'utf8'), 'SECRET=1');
+    assert.ok(!fs.existsSync(path.join(res.worktree.path, 'node_modules')));
+    const info = await readWorktree(res.worktree.path, process.env);
+    assert.deepEqual(info, { branch: 'lasco/lasco-0123456789', base: head });
+    await excludeLocally(repo, '.claude/worktrees/', process.env);
+    await excludeLocally(repo, '.claude/worktrees/', process.env);
+    const exclude = fs.readFileSync(path.join(repo, '.git', 'info', 'exclude'), 'utf8');
+    assert.equal(exclude.split('\n').filter((l) => l === '.claude/worktrees/').length, 1);
+    fs.rmSync(tmp, { recursive: true, force: true });
   });
 });
