@@ -487,6 +487,8 @@ function ensureHarnessRunner() {
       emit: sendHarnessEvent,
       // Cartes « sous-agent » gardées après un redémarrage de l'app.
       history: createRunHistory(path.join(app.getPath('userData'), 'code-harness-runs.json')),
+      // Worktrees créés par Desktop pour Codex et Vibe quand un autre harnais occupe le projet (worktree.js).
+      worktreesDir: path.join(app.getPath('userData'), 'harness-worktrees'),
       confirm: async (req) => {
         const grant = hostOpsStore
           .listGrants()
