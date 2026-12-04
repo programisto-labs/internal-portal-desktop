@@ -6,6 +6,7 @@
 // N-API (ABI stable) : chargé par Electron quelle que soit sa version de Node.
 #define WIN32_NO_STATUS
 #include <windows.h>
+#include <cstddef>
 #undef WIN32_NO_STATUS
 #include <ntstatus.h>
 #include <cfapi.h>
@@ -133,7 +134,8 @@ void TransferStatus(const Fetch& f, NTSTATUS status, const void* buffer, LONGLON
   info.TransferKey = f.transfer;
   info.RequestKey = f.request;
   CF_OPERATION_PARAMETERS params{};
-  params.ParamSize = CF_SIZE_OF_OP_PARAM(TransferData);
+  // CF_SIZE_OF_OP_PARAM n'est pas défini par tous les SDK : même calcul (début du champ + sa taille).
+  params.ParamSize = static_cast<ULONG>(offsetof(CF_OPERATION_PARAMETERS, TransferData) + sizeof(params.TransferData));
   params.TransferData.CompletionStatus = status;
   params.TransferData.Buffer = buffer;
   params.TransferData.Offset.QuadPart = offset;
