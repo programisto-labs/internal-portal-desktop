@@ -6,7 +6,7 @@ const { EventEmitter } = require('node:events');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { HARNESSES, parseHarnessLine, loginMessageFromStderr } = require('../src/code-harness/harnesses');
+const { HARNESSES, parseHarnessLine, loginMessageFromStderr, paragraphCount } = require('../src/code-harness/harnesses');
 const { createHarnessRunner, changedFiles, headCommit } = require('../src/code-harness/runner');
 const { createRunHistory } = require('../src/code-harness/history');
 const { resolveHarnessCommand } = require('../src/code-harness/command');
@@ -38,6 +38,28 @@ function fakeChild() {
 }
 
 describe('harnais de code : lecture des événements', () => {
+  it('plan : TodoWrite de Claude Code et liste de Codex deviennent un plan, pas une étape', () => {
+    const claude = parseHarnessLine('claude-code', JSON.stringify({
+      type: 'assistant',
+      message: { content: [{ type: 'tool_use', name: 'TodoWrite', input: { todos: [
+        { content: 'Lire le code', status: 'completed' },
+        { content: 'Corriger', status: 'in_progress' },
+        { content: 'Tester', status: 'pending' },
+      ] } }] },
+    }));
+    assert.deepEqual(claude, [{ kind: 'plan', items: [
+      { text: 'Lire le code', status: 'done' },
+      { text: 'Corriger', status: 'doing' },
+      { text: 'Tester', status: 'todo' },
+    ] }]);
+    const codex = parseHarnessLine('codex', JSON.stringify({
+      type: 'item.updated',
+      item: { type: 'todo_list', items: [{ text: 'A', completed: true }, { text: 'B', completed: false }] },
+    }));
+    assert.deepEqual(codex, [{ kind: 'plan', items: [{ text: 'A', status: 'done' }, { text: 'B', status: 'todo' }] }]);
+    assert.equal(paragraphCount('Un.\n\nDeux.\n\n\n'), 2);
+  });
+
   it('message « non connecté » lu sur stderr : clés Mistral, Cursor, rien pour une autre erreur', () => {
     assert.match(loginMessageFromStderr('Error: Missing MISTRAL_API_KEY environment variable for mistral provider'), /MISTRAL_API_KEY/);
     assert.match(loginMessageFromStderr("Error: Authentication required. Please run 'agent login' first"), /Authentication required/);

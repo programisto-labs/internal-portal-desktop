@@ -106,10 +106,42 @@ function toolLabel(name, input) {
   return clip(shown ? `${n} · ${shown}` : n, 160);
 }
 
+/** Statut d'une tâche de liste (Claude Code, Cursor, Codex, Vibe) ramené à `todo` / `doing` / `done`. */
+function planStatus(value, completed) {
+  if (completed === true) return 'done';
+  const v = String(value || '').toLowerCase();
+  if (/progress|doing|active|running/.test(v)) return 'doing';
+  if (/complet|done|finish/.test(v)) return 'done';
+  if (/cancel/.test(v)) return 'skipped';
+  return 'todo';
+}
+
+/** Pur : liste de tâches d'un outil de plan (`TodoWrite`, `updateTodos`, `todo`), sinon `null`. */
+function planFromTool(name, input) {
+  if (!/todo/i.test(String(name || ''))) return null;
+  const todos = input && typeof input === 'object' ? input.todos || input.items : null;
+  if (!Array.isArray(todos)) return null;
+  const items = todos
+    .map((todo) => ({
+      text: clip(todo?.content ?? todo?.text ?? todo?.title ?? '', 200),
+      status: planStatus(todo?.status, todo?.completed),
+    }))
+    .filter((item) => item.text)
+    .slice(0, 30);
+  return items.length ? { kind: 'plan', items } : null;
+}
+
+/** Pur : nombre de paragraphes d'un texte, découpé comme l'affichage (`\n\n`). */
+function paragraphCount(text) {
+  return String(text || '')
+    .split('\n\n')
+    .filter((part) => part.trim()).length;
+}
+
 /**
  * Pur : événements communs pour une ligne JSON d'un harnais.
  * `{ kind: 'session', id }`, `{ kind: 'text', text }`, `{ kind: 'step', text }`,
- * `{ kind: 'result', text, error }`, `{ kind: 'login_required', text }`.
+ * `{ kind: 'result', text, error }`, `{ kind: 'login_required', text }`, `{ kind: 'plan', items: [{ text, status }] }`.
  */
 function parseHarnessLine(harness, line) {
   let json;
@@ -133,14 +165,15 @@ function parseHarnessLine(harness, line) {
       const content = Array.isArray(json.message.content) ? json.message.content : [];
       for (const part of content) {
         if (part?.type === 'text') pushText(part.text);
-        else if (part?.type === 'tool_use') out.push({ kind: 'step', text: toolLabel(part.name, part.input) });
+        else if (part?.type === 'tool_use') out.push(planFromTool(part.name, part.input) || { kind: 'step', text: toolLabel(part.name, part.input) });
       }
     }
     if (json.type === 'tool_call' && (json.subtype === 'started' || !json.subtype)) {
       const call = json.tool_call && typeof json.tool_call === 'object' ? json.tool_call : {};
       const key = Object.keys(call)[0];
       const args = key && call[key] && typeof call[key] === 'object' ? call[key].args : undefined;
-      out.push({ kind: 'step', text: toolLabel(key ? key.replace(/ToolCall$/, '') : 'outil', args) });
+      const name = key ? key.replace(/ToolCall$/, '') : 'outil';
+      out.push(planFromTool(name, args) || { kind: 'step', text: toolLabel(name, args) });
     }
     if (json.type === 'result') {
       const text = typeof json.result === 'string' ? json.result : '';
@@ -168,6 +201,10 @@ function parseHarnessLine(harness, line) {
     }
     if (json.type === 'thread.started' && json.thread_id) out.push({ kind: 'session', id: String(json.thread_id) });
     const item = json.item && typeof json.item === 'object' ? json.item : null;
+    if ((json.type === 'item.started' || json.type === 'item.updated' || json.type === 'item.completed') && item?.type === 'todo_list') {
+      const plan = planFromTool('todo', { items: item.items });
+      if (plan) out.push(plan);
+    }
     if (json.type === 'item.completed' && item) {
       if (item.type === 'agent_message') pushText(item.text);
       else if (item.type === 'command_execution') out.push({ kind: 'step', text: toolLabel('Commande', { command: item.command }) });
@@ -191,7 +228,7 @@ function parseHarnessLine(harness, line) {
         } catch {
           args = {};
         }
-        out.push({ kind: 'step', text: toolLabel(call?.function?.name, args) });
+        out.push(planFromTool(call?.function?.name, args) || { kind: 'step', text: toolLabel(call?.function?.name, args) });
       }
     }
     return out;
@@ -211,4 +248,4 @@ function loginMessageFromStderr(stderr) {
   return lines.length ? clip(lines[lines.length - 1], 300) : null;
 }
 
-module.exports = { HARNESSES, parseHarnessLine, loginMessageFromStderr, LOGIN_RE };
+module.exports = { HARNESSES, parseHarnessLine, loginMessageFromStderr, paragraphCount, LOGIN_RE };

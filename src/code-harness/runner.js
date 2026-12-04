@@ -13,7 +13,7 @@
 
 const crypto = require('crypto');
 const { spawn: spawnDefault, execFile } = require('child_process');
-const { HARNESSES, parseHarnessLine, loginMessageFromStderr } = require('./harnesses');
+const { HARNESSES, parseHarnessLine, loginMessageFromStderr, paragraphCount } = require('./harnesses');
 const { checkAuth: checkAuthDefault, startLogin: startLoginDefault } = require('./auth');
 const { pruneRuns } = require('./history');
 const { resolveHarnessCommand, execHarness, helpFlags } = require('./command');
@@ -170,6 +170,9 @@ function createHarnessRunner({
       startedAt: run.startedAt,
       steps: run.steps.slice(-40),
       text: clip(run.text, 4000),
+      // Paragraphes écrits depuis le début : `para` d'une étape dit après lequel elle vient (affichage intercalé).
+      textCount: run.textCount || 0,
+      ...(run.plan ? { plan: run.plan } : {}),
       ...(run.result !== undefined ? { result: run.result } : {}),
       ...(run.authState ? { authState: run.authState } : {}),
       // Fil du chat qui a lancé l'exécution, et qui l'a lancée : l'outil de l'agent ou la carte (relance, suite).
@@ -356,9 +359,9 @@ function createHarnessRunner({
           onDecision: ({ command, toolName, decision }) => {
             if (decision !== 'deny') return;
             const text = `Refusé · ${clip(command || toolName, 140)}`;
-            run.steps.push({ at: now(), text });
+            run.steps.push({ at: now(), text, para: run.textCount || 0 });
             if (run.steps.length > MAX_STEPS) run.steps.shift();
-            emit({ type: 'step', runId: run.runId, text });
+            emit({ type: 'step', runId: run.runId, text, para: run.textCount || 0 });
           },
         })
         .catch(() => null);
@@ -409,10 +412,14 @@ function createHarnessRunner({
         else if (event.kind === 'step') {
           // Chemins affichés relatifs au projet.
           event = { ...event, text: event.text.split(`${project.root}/`).join('').split(`${project.root}\\`).join('') };
-          run.steps.push({ at: now(), text: event.text });
+          run.steps.push({ at: now(), text: event.text, para: run.textCount || 0 });
           if (run.steps.length > MAX_STEPS) run.steps.shift();
-          emit({ type: 'step', runId: run.runId, text: event.text });
+          emit({ type: 'step', runId: run.runId, text: event.text, para: run.textCount || 0 });
+        } else if (event.kind === 'plan') {
+          run.plan = event.items;
+          emit({ type: 'plan', runId: run.runId, plan: event.items });
         } else if (event.kind === 'text') {
+          run.textCount = (run.textCount || 0) + paragraphCount(event.text);
           run.lastText = event.text;
           run.text = `${run.text}${run.text ? '\n\n' : ''}${event.text}`.slice(-MAX_TEXT);
           emit({ type: 'text', runId: run.runId, text: clip(event.text, 4000) });
