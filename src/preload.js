@@ -258,6 +258,8 @@ const hostOpsBridge = {
  * Lancement confirmé par Desktop ; la page ne reçoit que les étapes et le résultat.
  */
 const codeHarnessBridge = {
+  /** `start` accepte `attachments: [{ name, url }]` (docs/host-ops.md, « Code harnesses »). */
+  supportsAttachments: true,
   status: () => ipcRenderer.invoke('code-harness-status'),
   start: (request) => ipcRenderer.invoke('code-harness-start', request),
   stop: (runId) => ipcRenderer.invoke('code-harness-stop', runId),
