@@ -260,6 +260,8 @@ const hostOpsBridge = {
 const codeHarnessBridge = {
   /** `start` accepte `attachments: [{ name, url }]` (docs/host-ops.md, « Code harnesses »). */
   supportsAttachments: true,
+  /** `start` accepte `model` (Claude Code, Codex) : passé au CLI en `--model`. */
+  supportsModel: true,
   status: () => ipcRenderer.invoke('code-harness-status'),
   start: (request) => ipcRenderer.invoke('code-harness-start', request),
   stop: (runId) => ipcRenderer.invoke('code-harness-stop', runId),

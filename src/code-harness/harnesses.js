@@ -20,7 +20,9 @@ const HARNESSES = {
     effect:
       'modifie les fichiers du projet sans confirmer chaque modification ; chaque commande qu’il veut lancer (npm, npx, git…) vous est demandée dans le chat.',
     permissionPrompt: true,
-    args({ prompt, sessionId, permission }) {
+    // Modèle choisi dans le thread (alias `opus`, `sonnet`… ou nom complet) ; absent = modèle par défaut du CLI.
+    modelFlag: '--model',
+    args({ prompt, sessionId, permission, model }) {
       return [
         '-p',
         prompt,
@@ -29,6 +31,7 @@ const HARNESSES = {
         '--verbose',
         '--permission-mode',
         'acceptEdits',
+        ...(model ? ['--model', model] : []),
         ...(permission ? ['--mcp-config', permission.mcpConfig, '--permission-prompt-tool', permission.toolName] : []),
         ...(sessionId ? ['--resume', sessionId] : []),
       ];
@@ -43,8 +46,19 @@ const HARNESSES = {
     // Bac à sable de Codex : écriture limitée au projet, sans réseau.
     effect: 'modifie les fichiers et lance des commandes dans le bac à sable de Codex (écriture limitée au projet, sans réseau).',
     // Pas de reprise de session en mode exec avec cette version : chaque demande repart du projet.
-    args({ prompt, cwd }) {
-      return ['exec', '--json', '--skip-git-repo-check', '--sandbox', 'workspace-write', '-C', cwd, prompt];
+    modelFlag: '--model',
+    args({ prompt, cwd, model }) {
+      return [
+        'exec',
+        '--json',
+        '--skip-git-repo-check',
+        '--sandbox',
+        'workspace-write',
+        ...(model ? ['--model', model] : []),
+        '-C',
+        cwd,
+        prompt,
+      ];
     },
   },
   cursor: {
@@ -80,6 +94,16 @@ const HARNESSES = {
     },
   },
 };
+
+/** Nom de modèle accepté (alias ou nom complet) : jamais une option ni du shell. */
+const MODEL_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,79}$/;
+
+/** Pur : modèle à passer au harnais, seulement s'il sait le choisir ; sinon `null` (modèle par défaut). */
+function harnessModelOf(harness, model) {
+  const def = HARNESSES[harness];
+  if (!def || !def.modelFlag) return null;
+  return typeof model === 'string' && MODEL_RE.test(model) ? model : null;
+}
 
 const LOGIN_RE =
   /not logged in|please run \/login|\blogin required\b|authenticat(e|ion) (required|failed)|no api key|invalid api key|api key (is )?(missing|not set|invalid)|missing [a-z_]*api_key\b|unauthorized|401\b/i;
@@ -211,4 +235,4 @@ function loginMessageFromStderr(stderr) {
   return lines.length ? clip(lines[lines.length - 1], 300) : null;
 }
 
-module.exports = { HARNESSES, parseHarnessLine, loginMessageFromStderr, LOGIN_RE };
+module.exports = { HARNESSES, harnessModelOf, parseHarnessLine, loginMessageFromStderr, LOGIN_RE };

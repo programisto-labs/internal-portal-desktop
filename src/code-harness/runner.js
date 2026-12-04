@@ -13,7 +13,7 @@
 
 const crypto = require('crypto');
 const { spawn: spawnDefault, execFile } = require('child_process');
-const { HARNESSES, parseHarnessLine, loginMessageFromStderr } = require('./harnesses');
+const { HARNESSES, harnessModelOf, parseHarnessLine, loginMessageFromStderr } = require('./harnesses');
 const { checkAuth: checkAuthDefault, startLogin: startLoginDefault } = require('./auth');
 const { pruneRuns } = require('./history');
 const { resolveHarnessCommand, execHarness, helpFlags } = require('./command');
@@ -364,7 +364,14 @@ function createHarnessRunner({
     const resolved = resolveCommand(def.bin, env);
     const flags = def.probeHelp && !resolved.error ? await probeFlags(def.bin, env).catch(() => null) : null;
     const supports = (flag) => (flags ? flags.has(flag) : true);
-    const args = def.args({ prompt, sessionId: run.sessionId, cwd: project.root, permission, supports });
+    const args = def.args({
+      prompt,
+      sessionId: run.sessionId,
+      cwd: project.root,
+      permission,
+      supports,
+      model: harnessModelOf(harness, req.model),
+    });
     return new Promise((resolve) => {
       let child = null;
       if (!resolved.error) {
