@@ -156,7 +156,20 @@ function sanitizeBounds(raw) {
 }
 
 function emptyWindow(key, role) {
-  return { key, role: role === 'detached' ? 'detached' : 'main', bounds: null, lastScope: null, strips: {} };
+  return { key, role: role === 'detached' ? 'detached' : 'main', bounds: null, displayState: null, lastScope: null, strips: {} };
+}
+
+/** How the window was shown at quit: full screen, maximized, or its own bounds (null). */
+const DISPLAY_STATES = new Set(['fullscreen', 'maximized']);
+function sanitizeDisplayState(value) {
+  return DISPLAY_STATES.has(value) ? value : null;
+}
+
+/** Portal path of a scope (`/clad`, `/clad#bp_…` for a browser profile), or null. */
+function scopeBaseHref(scope) {
+  if (!isScope(scope)) return null;
+  const base = scope.split('#')[0];
+  return isPortalPath(base) && base !== '/' ? base : null;
 }
 
 /** Copy handed to the outside (page, extensions): never the live objects. */
@@ -337,6 +350,32 @@ function createTabModel({ onChange, onEvents, onPersist, now = () => Date.now() 
       persist();
     },
 
+    /** Full screen / maximized / normal (null), restored with the bounds at the next launch. */
+    setDisplayState(key, state) {
+      const win = windows.get(key);
+      if (!win) return;
+      const clean = sanitizeDisplayState(state);
+      if (win.displayState === clean) return;
+      win.displayState = clean;
+      persist();
+    },
+
+    /**
+     * What the main window reopens with: its bounds, full screen or maximized, and the page of
+     * the workspace it was last on (active portal tab, else the workspace entry), never the hub.
+     */
+    mainWindowRestore() {
+      const win = windows.get(MAIN_WINDOW_KEY);
+      if (!win) return { bounds: null, displayState: null, startHref: null };
+      const strip = win.lastScope ? win.strips[win.lastScope] : null;
+      const startHref = (strip && restoreHrefOf(strip)) || scopeBaseHref(win.lastScope);
+      return {
+        bounds: win.bounds ? { ...win.bounds } : null,
+        displayState: win.displayState,
+        startHref: startHref || null,
+      };
+    },
+
     /** Window closed by the person (not at quit): its tabs go, like Chrome. The main record stays. */
     forgetWindow(key) {
       if (key === MAIN_WINDOW_KEY || !windows.has(key)) return;
@@ -363,6 +402,7 @@ function createTabModel({ onChange, onEvents, onPersist, now = () => Date.now() 
           key: win.key,
           role: win.role,
           bounds: win.bounds,
+          displayState: win.displayState,
           lastScope: win.lastScope,
           strips: Object.fromEntries(
             Object.entries(win.strips).map(([scope, strip]) => [
@@ -381,6 +421,7 @@ function createTabModel({ onChange, onEvents, onPersist, now = () => Date.now() 
         if (!item || typeof item !== 'object' || !isWindowKey(item.key)) continue;
         const win = emptyWindow(item.key, item.key === MAIN_WINDOW_KEY ? 'main' : 'detached');
         win.bounds = sanitizeBounds(item.bounds);
+        win.displayState = sanitizeDisplayState(item.displayState);
         const strips = item.strips && typeof item.strips === 'object' ? item.strips : {};
         for (const [scope, strip] of Object.entries(strips).slice(0, MAX_SCOPES_PER_WINDOW)) {
           if (!isScope(scope) || !strip || typeof strip !== 'object') continue;

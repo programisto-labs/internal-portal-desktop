@@ -344,6 +344,29 @@ function saveTabWindowBounds(entry) {
   getTabModel().setBounds(entry.windowKey, entry.win.getNormalBounds());
 }
 
+/**
+ * Full screen / maximized, saved with the bounds. Not while quitting or closing (the window
+ * leaves full screen on its way out), nor while hidden in the menu bar (hideMainWindow leaves
+ * full screen first, the next show puts it back).
+ */
+function saveTabWindowDisplayState(entry) {
+  if (!entry || entry.spare || entry.displayStateFrozen || entry.hiddenFromFullScreen || isQuitting) return;
+  if (entry.win.isDestroyed()) return;
+  const state = entry.win.isFullScreen() ? 'fullscreen' : entry.win.isMaximized() ? 'maximized' : null;
+  getTabModel().setDisplayState(entry.windowKey, state);
+}
+
+/** Saved full screen / maximized, applied once the window is on screen (now, or at its first show). */
+function applySavedDisplayState(win, state, { hidden = false } = {}) {
+  const apply = () => {
+    if (win.isDestroyed()) return;
+    if (state === 'fullscreen' && !win.isFullScreen()) win.setFullScreen(true);
+    else if (state === 'maximized' && !win.isMaximized()) win.maximize();
+  };
+  if (hidden) win.once('show', apply);
+  else apply();
+}
+
 let detachedWindowsRestored = false;
 /** Restart: reopen the detached windows of the last session, each on its tabs (once). */
 function restoreDetachedTabWindows() {
@@ -2117,6 +2140,9 @@ function createWindow({
   windowKey = null,
 } = {}) {
   const tabWindowKey = windowKey || (role === 'main' ? MAIN_WINDOW_KEY : createWindowKey());
+  // Main window: reopens as it was at quit (size, full screen or maximized, last workspace page).
+  const mainRestore = role === 'main' && !VM_MODE ? getTabModel().mainWindowRestore() : null;
+  if (mainRestore && !bounds) bounds = visibleWindowBounds(mainRestore.bounds);
   let iconPath;
   try {
     iconPath = getIconPath();
@@ -2181,6 +2207,7 @@ function createWindow({
   }
 
   if (inactive && !hidden) win.showInactive();
+  if (mainRestore && mainRestore.displayState) applySavedDisplayState(win, mainRestore.displayState, { hidden });
   win.once('ready-to-show', () => {
     if (win.isDestroyed() || inactive || hidden) return;
     win.focus();
@@ -2224,6 +2251,15 @@ function createWindow({
   for (const name of ['moved', 'resized', 'show']) {
     win.on(name, () => saveTabWindowBounds(portalWindows.get(winId)));
   }
+  for (const name of ['enter-full-screen', 'leave-full-screen', 'maximize', 'unmaximize']) {
+    win.on(name, () => saveTabWindowDisplayState(portalWindows.get(winId)));
+  }
+  // Closed while full screen: the window may leave full screen on its way out, keep what was shown.
+  win.on('close', () => {
+    const entry = portalWindows.get(winId);
+    saveTabWindowDisplayState(entry);
+    if (entry) entry.displayStateFrozen = true;
+  });
   if (role === 'main') {
     mainWindowRef = win;
     mainWindowFullPace = false;
@@ -2270,6 +2306,9 @@ function createWindow({
   win.on('close', (event) => {
     if (win !== mainWindowRef || !backgroundModeActive()) return;
     event.preventDefault();
+    // Not closed after all: its full screen / maximized state is followed again.
+    const entry = portalWindows.get(winId);
+    if (entry) entry.displayStateFrozen = false;
     hideMainWindow(win);
     showBackgroundHintOnce();
   });
@@ -2369,7 +2408,10 @@ function createWindow({
   } else if (role === 'detached' && initialTab) {
     loadMainPortalUrl(win, PORTAL_ORIGIN + initialTab.locationHref);
   } else {
-    const initialUrl = pendingInitialPortalFullUrl || PORTAL_URL;
+    // Last workspace page (the portal sends a logged-out person to its login): never the hub again.
+    const restoredUrl =
+      mainRestore && mainRestore.startHref ? PORTAL_URL.replace(/\/$/, '') + mainRestore.startHref : null;
+    const initialUrl = pendingInitialPortalFullUrl || restoredUrl || PORTAL_URL;
     pendingInitialPortalFullUrl = null;
     loadMainPortalUrl(win, initialUrl);
   }
@@ -2483,6 +2525,11 @@ function showMainWindow() {
   win.show();
   win.focus();
   if (process.platform === 'darwin') app.focus({ steal: true });
+  const entry = portalWindows.get(win.id);
+  if (entry && entry.hiddenFromFullScreen) {
+    entry.hiddenFromFullScreen = false;
+    if (!win.isFullScreen()) win.setFullScreen(true);
+  }
   return win;
 }
 
@@ -2510,6 +2557,9 @@ function hideMainWindow(win = mainPortalWindow()) {
   }
   if (win.isFullScreen()) {
     // Hiding a full-screen window leaves an empty Space: leave full screen first.
+    // Back in full screen at the next show (showMainWindow), saved as full screen meanwhile.
+    const entry = portalWindows.get(win.id);
+    if (entry) entry.hiddenFromFullScreen = true;
     win.once('leave-full-screen', () => {
       if (!win.isDestroyed()) hideMainWindow(win);
     });
