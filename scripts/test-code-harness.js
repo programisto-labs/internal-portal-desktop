@@ -176,7 +176,6 @@ describe('harnais de code : exécutions', () => {
       { type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Write', input: { file_path: 'test.sh' } }] } },
       { type: 'result', result: 'Script ajouté.', is_error: false, session_id: 's-9' },
     );
-    assert.equal((await runner.start(request({ requestId: 'call_2' }))).error.code, 'busy');
     child.end(0);
     const res = await pending;
     assert.equal(res.ok, true);
@@ -185,6 +184,24 @@ describe('harnais de code : exécutions', () => {
     assert.equal(res.result.sessionId, 's-9');
     assert.deepEqual(events.map((e) => e.type), ['started', 'step', 'done']);
     assert.equal(events[1].text, 'Write · test.sh');
+  });
+
+  it('lance plusieurs harnais en même temps sur le même projet', async () => {
+    const runner = mk();
+    const first = runner.start(request());
+    await tick();
+    const firstChild = child;
+    const second = runner.start(request({ requestId: 'call_2' }));
+    await tick();
+    assert.notEqual(child, firstChild);
+    assert.equal(child.spawned.opts.cwd, '/tmp/demo');
+    assert.equal(runner.list().filter((r) => r.status === 'running').length, 2);
+    firstChild.feed({ type: 'result', result: 'Un.', is_error: false });
+    firstChild.end(0);
+    child.feed({ type: 'result', result: 'Deux.', is_error: false });
+    child.end(0);
+    assert.equal((await first).result.summary, 'Un.');
+    assert.equal((await second).result.summary, 'Deux.');
   });
 
   it('Cursor ancien : --trust non passé s’il est absent de --help, message de mise à jour si une option est refusée', async () => {

@@ -23,6 +23,8 @@ const { parseAttachments, stageAttachments: stageAttachmentsDefault, promptWithA
 const ID_RE = /^[A-Za-z0-9_.:-]{1,128}$/;
 const CONVERSATION_RE = /^[a-f0-9]{24}$/;
 const MAX_PROMPT = 20000;
+/** Exécutions de harnais en même temps sur cet ordinateur, tous projets confondus. */
+const MAX_PARALLEL_RUNS = 6;
 const MAX_STEPS = 200;
 const MAX_TEXT = 20000;
 const DEFAULT_MAX_MS = 30 * 60 * 1000;
@@ -259,8 +261,10 @@ function createHarnessRunner({
     } catch (error) {
       return fail(error?.code || 'project_not_found', error?.message || 'Projet introuvable. Ouvrez-le dans Lasco Code.');
     }
-    if ([...runs.values()].some((r) => r.projectId === req.projectId && r.status === 'running')) {
-      return fail('busy', `Un harnais travaille déjà sur ${project.name}. Attendez la fin ou arrêtez-le.`);
+    // Plusieurs harnais à la fois, y compris sur le même projet (un par thread, par exemple) ; seul le nombre
+    // total d'exécutions en cours est plafonné, pour ne pas saturer l'ordinateur.
+    if ([...runs.values()].filter((r) => r.status === 'running').length >= MAX_PARALLEL_RUNS) {
+      return fail('busy', `${MAX_PARALLEL_RUNS} harnais travaillent déjà sur cet ordinateur. Attendez la fin de l’un d’eux ou arrêtez-le.`);
     }
     // Pièces jointes : téléchargées hors du projet, chemins ajoutés à la consigne. La requête gardée (reprise après
     // connexion, « Réessayer ») n'a plus que les chemins : le lien signé de la page expire vite.
