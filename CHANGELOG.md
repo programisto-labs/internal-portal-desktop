@@ -1,5 +1,24 @@
 # Changelog
 
+## [2.21.0](https://github.com/programisto-labs/internal-portal-desktop/compare/v2.20.2...v2.21.0) (2026-12-04)
+
+
+### Nouveautés
+
+* **code-harness:** modèle choisi dans le thread passé au harnais ([d9a4826](https://github.com/programisto-labs/internal-portal-desktop/commit/d9a4826001a0fd0d7514e08747fbfcbd746e73de))
+* **code-harness:** modèle choisi dans le thread passé au harnais (--model) ([7df2505](https://github.com/programisto-labs/internal-portal-desktop/commit/7df25052d97825d102d0fc8bd12660c6110e27ab))
+* **harness:** plan des harnais et position des étapes dans le texte ([d54d458](https://github.com/programisto-labs/internal-portal-desktop/commit/d54d45806e6e7771a74d1792ceb15337e8dcbf0a))
+* **harness:** worktree dès qu'un autre harnais occupe le projet ([40fc399](https://github.com/programisto-labs/internal-portal-desktop/commit/40fc3996be0a9a406d971c9dcfbe38f6bdd430aa))
+
+
+### Corrections
+
+* **harness:** plusieurs harnais en même temps, même sur un projet ([4266a32](https://github.com/programisto-labs/internal-portal-desktop/commit/4266a324bad9e8a13062b13140cd35b159b7c54d))
+* **harness:** plusieurs harnais en parallèle, même sur un projet ([2bd337f](https://github.com/programisto-labs/internal-portal-desktop/commit/2bd337f8e4fbfb29cba6e8a425d0360764fdd081))
+* **harness:** textCount compte les événements de texte (un paragraphe chacun dans la page) ([a84ebe1](https://github.com/programisto-labs/internal-portal-desktop/commit/a84ebe173ad01944debec1e102e1744c837e9972))
+* **window:** rouvrir la fenêtre principale comme à la fermeture ([8f6143f](https://github.com/programisto-labs/internal-portal-desktop/commit/8f6143f24446da4b7b673966985b45443157c982))
+* **window:** rouvrir la fenêtre principale comme à la fermeture ([891223b](https://github.com/programisto-labs/internal-portal-desktop/commit/891223bf667bbafd3467e36d1235f1d6a77d1175))
+
 ## [2.20.2](https://github.com/programisto-labs/internal-portal-desktop/compare/v2.20.1...v2.20.2) (2026-12-04)
 
 
