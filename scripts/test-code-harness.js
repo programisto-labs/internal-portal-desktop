@@ -403,6 +403,72 @@ describe('harnais de code : exécutions', () => {
     assert.equal(res.ok, false);
     assert.equal(res.status, 'stopped');
   });
+
+  describe('pièces jointes', () => {
+    const tmpRoot = () => fs.mkdtempSync(path.join(os.tmpdir(), 'lasco-att-test-'));
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
+    const okFetch = async () => new Response(png, { status: 200 });
+
+    it('télécharge hors du projet et ajoute les chemins à la consigne', async () => {
+      const root = tmpRoot();
+      const { stageAttachments } = require('../src/code-harness/attachments');
+      const runner = mk({
+        stageAttachments: (items) => stageAttachments(items, { fetchImpl: okFetch, tmpRoot: root }),
+        cleanupAttachments: false,
+      });
+      const res = runner.start(request({ attachments: [{ name: '../capture.png', url: 'https://bucket.example/x?sig=1' }] }));
+      await tick();
+      await tick();
+      await tick();
+      assert.ok(child, 'harnais lancé');
+      const prompt = child.spawned.args.find((a) => typeof a === 'string' && a.includes('Fichiers joints'));
+      assert.ok(prompt, 'chemins dans la consigne');
+      const filePath = prompt.split('\n').find((l) => l.startsWith('- ')).slice(2);
+      assert.ok(filePath.startsWith(root), 'dossier temporaire, pas le projet');
+      assert.equal(path.basename(filePath), 'capture.png');
+      assert.deepEqual(fs.readFileSync(filePath), png);
+      assert.deepEqual(confirmed[0].attachments, ['capture.png']);
+      child.feed({ type: 'result', subtype: 'success', is_error: false, result: 'ok' });
+      child.end(0);
+      await res;
+      const stored = runner.list()[0];
+      assert.equal(stored.request && stored.request.attachments, undefined, 'lien signé jamais gardé');
+      fs.rmSync(root, { recursive: true, force: true });
+    });
+
+    it('refuse une adresse non https ou trop de fichiers, sans rien lancer', async () => {
+      const runner = mk({ cleanupAttachments: false });
+      const http = await runner.start(request({ attachments: [{ name: 'a.png', url: 'http://169.254.169.254/x' }] }));
+      assert.equal(http.error.code, 'invalid_attachments');
+      const many = await runner.start(request({ attachments: Array.from({ length: 6 }, (_, i) => ({ name: `${i}.png`, url: 'https://b.example/x' })) }));
+      assert.equal(many.error.code, 'invalid_attachments');
+      assert.equal(confirmed.length, 0);
+    });
+
+    it('refus de la personne : fichiers supprimés', async () => {
+      const root = tmpRoot();
+      const { stageAttachments } = require('../src/code-harness/attachments');
+      confirmAnswer = 'deny';
+      const runner = mk({
+        stageAttachments: (items) => stageAttachments(items, { fetchImpl: okFetch, tmpRoot: root }),
+        cleanupAttachments: false,
+      });
+      const res = await runner.start(request({ attachments: [{ name: 'a.png', url: 'https://b.example/x' }] }));
+      assert.equal(res.status, 'denied');
+      assert.deepEqual(fs.readdirSync(root), []);
+      fs.rmSync(root, { recursive: true, force: true });
+    });
+
+    it('fichier trop lourd : refusé, rien de gardé', async () => {
+      const root = tmpRoot();
+      const { stageAttachments, MAX_BYTES } = require('../src/code-harness/attachments');
+      const big = async () => new Response(Buffer.alloc(MAX_BYTES + 1), { status: 200 });
+      const out = await stageAttachments([{ name: 'big.bin', url: 'https://b.example/x' }], { fetchImpl: big, tmpRoot: root });
+      assert.match(out.error, /10 Mo/);
+      assert.deepEqual(fs.readdirSync(root), []);
+      fs.rmSync(root, { recursive: true, force: true });
+    });
+  });
 });
 
 describe('harnais de code : connexion vérifiée avant le lancement', () => {

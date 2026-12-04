@@ -17,6 +17,8 @@ const { HARNESSES, parseHarnessLine, loginMessageFromStderr } = require('./harne
 const { checkAuth: checkAuthDefault, startLogin: startLoginDefault } = require('./auth');
 const { pruneRuns } = require('./history');
 const { resolveHarnessCommand, execHarness, helpFlags } = require('./command');
+const fs = require('fs');
+const { parseAttachments, stageAttachments: stageAttachmentsDefault, promptWithAttachments, cleanupStaleAttachments } = require('./attachments');
 
 const ID_RE = /^[A-Za-z0-9_.:-]{1,128}$/;
 const CONVERSATION_RE = /^[a-f0-9]{24}$/;
@@ -85,8 +87,19 @@ function createHarnessRunner({
   resolveCommand = (bin, env) => resolveHarnessCommand(bin, { env }),
   /** Options connues de la version installée (`--help`), `null` si inconnues. */
   probeFlags = (bin, env) => helpFlags(bin, { env }),
+  /** Téléchargement des pièces jointes (`attachments.js`). */
+  stageAttachments = stageAttachmentsDefault,
+  /** Ménage des dossiers de pièces jointes anciens ; `false` dans les tests. */
+  cleanupAttachments = cleanupStaleAttachments,
 }) {
   const runs = new Map();
+  if (cleanupAttachments) {
+    try {
+      cleanupAttachments();
+    } catch {
+      // Ménage seulement : jamais bloquant.
+    }
+  }
   const logins = new Map(); // harness -> cancel
   let persistTimer = null;
 
@@ -236,8 +249,10 @@ function createHarnessRunner({
     for (const key of ['requestId', 'userId', 'agentId', 'projectId']) {
       if (typeof req[key] !== 'string' || !ID_RE.test(req[key])) return fail('invalid_request', `${key} invalide.`);
     }
-    const prompt = typeof req.prompt === 'string' ? req.prompt.trim().slice(0, MAX_PROMPT) : '';
+    let prompt = typeof req.prompt === 'string' ? req.prompt.trim().slice(0, MAX_PROMPT) : '';
     if (!prompt) return fail('invalid_request', 'Consigne vide.');
+    const attachments = parseAttachments(req.attachments);
+    if (attachments && attachments.error) return fail('invalid_attachments', attachments.error);
     let project;
     try {
       project = getProject(req.userId, req.projectId);
@@ -247,13 +262,28 @@ function createHarnessRunner({
     if ([...runs.values()].some((r) => r.projectId === req.projectId && r.status === 'running')) {
       return fail('busy', `Un harnais travaille déjà sur ${project.name}. Attendez la fin ou arrêtez-le.`);
     }
+    // Pièces jointes : téléchargées hors du projet, chemins ajoutés à la consigne. La requête gardée (reprise après
+    // connexion, « Réessayer ») n'a plus que les chemins : le lien signé de la page expire vite.
+    let attachmentDir = null;
+    let attachmentNames = [];
+    if (attachments && attachments.items) {
+      const staged = await stageAttachments(attachments.items);
+      if (staged.error) return fail('attachment_failed', staged.error);
+      attachmentDir = staged.dir;
+      attachmentNames = staged.files.map((file) => file.name);
+      prompt = promptWithAttachments(prompt, staged.files).slice(0, MAX_PROMPT + 2000);
+    }
+    const { attachments: _attachments, ...baseReq } = req;
+    const dropAttachments = () => {
+      if (attachmentDir) fs.rmSync(attachmentDir, { recursive: true, force: true });
+    };
     const def = HARNESSES[harness];
     const agentName = clip(typeof req.agentName === 'string' ? req.agentName : 'Agent', 120);
     // Connexion vérifiée avant toute confirmation : inutile de demander l'accord pour un harnais inutilisable.
     const auth = await checkAuth(harness, await harnessEnv()).catch(() => ({ state: 'unknown' }));
     if (auth.state === 'not_installed') return fail('not_installed', `${def.label} n’est pas installé sur cet ordinateur.`);
     if (auth.state === 'logged_out' || auth.state === 'no_plan' || auth.state === 'config_error') {
-      return blockedRun(req, def, project, agentName, prompt, auth, origin);
+      return blockedRun(baseReq, def, project, agentName, prompt, auth, origin);
     }
 
     const decision = await confirm({
@@ -268,17 +298,19 @@ function createHarnessRunner({
       project: project.name,
       projectRoot: project.root,
       prompt,
+      ...(attachmentNames.length > 0 ? { attachments: attachmentNames } : {}),
       // Claude Code (relais d'autorisations) : « Lancer et tout autoriser » possible.
       allowRun: Boolean(def.permissionPrompt && permissions),
     });
     if (decision !== 'once' && decision !== 'always' && decision !== 'grant' && decision !== 'run') {
+      dropAttachments();
       return { ok: false, status: 'denied', error: { code: 'denied', message: 'Refusé par l’utilisateur.' } };
     }
 
     const run = {
       runId: `h_${crypto.randomBytes(8).toString('hex')}`,
       requestId: req.requestId,
-      request: { ...req, prompt },
+      request: { ...baseReq, prompt },
       harness,
       projectId: req.projectId,
       projectName: project.name,
@@ -291,7 +323,7 @@ function createHarnessRunner({
       text: '',
       lastText: '',
       sessionId: typeof req.sessionId === 'string' && ID_RE.test(req.sessionId) ? req.sessionId : null,
-      request: { ...req, prompt },
+      request: { ...baseReq, prompt },
       origin,
       conversationId: conversationOf(req),
       loginRequired: null,
