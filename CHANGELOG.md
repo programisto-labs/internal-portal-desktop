@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.20.0](https://github.com/programisto-labs/internal-portal-desktop/compare/v2.19.1...v2.20.0) (2026-12-04)
+
+
+### Nouveautés
+
+* **code-harness:** pièces jointes envoyées au harnais ([ef05bdb](https://github.com/programisto-labs/internal-portal-desktop/commit/ef05bdbf96578412dc1ddd3fc7e4c64e2f80314e))
+
 ## [2.19.1](https://github.com/programisto-labs/internal-portal-desktop/compare/v2.19.0...v2.19.1) (2026-12-04)
 
 
