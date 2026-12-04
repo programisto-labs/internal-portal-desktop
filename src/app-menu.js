@@ -125,16 +125,19 @@ function buildViewMenu({ isMac, state, send }) {
 
 /**
  * Full menu bar template. Callbacks are injected so the template stays testable:
- * `closeTab(win)`, `closeWindow(win)`, `openSettings()`, `send(command)`, `openPrivateWindow(win)`.
+ * `closeTab(win)`, `closeWindow(win)`, `openSettings()`, `openAbout()`, `send(command)`, `openPrivateWindow(win)`.
  */
-function buildApplicationMenuTemplate({ isMac, state, closeTab, closeWindow, openSettings, send, openPrivateWindow }) {
+function buildApplicationMenuTemplate({ isMac, state, closeTab, closeWindow, openSettings, openAbout, send, openPrivateWindow }) {
   return [
     ...(isMac
       ? [
           {
             role: 'appMenu',
             submenu: [
-              { role: 'about', label: 'À propos de Lasco' },
+              // Modale de Desktop (src/about) ; panneau natif seulement sans elle.
+              typeof openAbout === 'function'
+                ? { label: 'À propos de Lasco', click: () => openAbout() }
+                : { role: 'about', label: 'À propos de Lasco' },
               { type: 'separator' },
               { label: 'Réglages…', accelerator: 'CmdOrCtrl+,', click: () => openSettings() },
               { type: 'separator' },

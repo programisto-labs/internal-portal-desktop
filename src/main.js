@@ -85,6 +85,7 @@ const {
   buildApplicationMenuTemplate,
   isOpenSettingsShortcut,
 } = require('./app-menu');
+const { buildAboutInfo } = require('./about/about-info');
 const { createTabModel, createWindowKey, MAIN_WINDOW_KEY } = require('./tab-model');
 const { createTabSessionStore } = require('./tab-session-store');
 const {
@@ -242,6 +243,7 @@ function installApplicationMenu() {
       if (win) win.close();
     },
     openSettings: () => openSettings('general'),
+    openAbout: () => openAbout(),
     send: sendAppMenuCommand,
     openPrivateWindow: (browserWindow) => openPrivateWindow(browserWindow),
   });
@@ -928,6 +930,126 @@ function browserThemesStateForSettings() {
     console.warn('[themes] settings state failed:', error && error.message);
     return null;
   }
+}
+
+// --- À propos de Lasco : modale de Desktop (src/about), à la place du panneau natif de macOS ---
+let aboutSurface = null;
+
+function aboutWebContents() {
+  if (!aboutSurface) return null;
+  const wc = aboutSurface.webContents;
+  return wc && !wc.isDestroyed() ? wc : null;
+}
+
+function closeAbout() {
+  const surface = aboutSurface;
+  if (!surface) return;
+  aboutSurface = null;
+  surface.dispose();
+  const settingsWc = settingsWebContents();
+  if (settingsWc) {
+    settingsWc.focus();
+    return;
+  }
+  const win = mainPortalWindow();
+  if (win && !win.webContents.isDestroyed()) win.webContents.focus();
+}
+
+function aboutInfo() {
+  let builtAt = null;
+  try {
+    builtAt = fs.statSync(app.getAppPath()).mtime;
+  } catch (_) {
+    // date de compilation inconnue : la ligne n'est pas affichée
+  }
+  return buildAboutInfo({
+    name: app.getName() || 'Lasco',
+    version: app.getVersion(),
+    builtAt,
+    arch: process.arch,
+    platform: process.platform,
+    osVersion: typeof process.getSystemVersion === 'function' ? process.getSystemVersion() : '',
+    versions: process.versions,
+  });
+}
+
+function openAbout() {
+  const existing = aboutWebContents();
+  if (existing) {
+    if (aboutSurface.window) aboutSurface.window.focus();
+    existing.focus();
+    return;
+  }
+  const webPreferences = {
+    preload: path.join(__dirname, 'about', 'about-preload.js'),
+    contextIsolation: true,
+    nodeIntegration: false,
+    sandbox: true,
+    spellcheck: false,
+  };
+  const query = {};
+  const win = mainPortalWindow();
+  if (win && !win.isMinimized() && win.isVisible()) {
+    const view = new WebContentsView({ webPreferences });
+    view.setBackgroundColor('#00000000');
+    const fit = () => {
+      if (win.isDestroyed()) return;
+      const [width, height] = win.getContentSize();
+      view.setBounds({ x: 0, y: 0, width, height });
+    };
+    // Ajoutée en dernier : au-dessus des Réglages s'ils sont ouverts.
+    win.contentView.addChildView(view);
+    fit();
+    win.on('resize', fit);
+    const onClosed = () => closeAbout();
+    win.once('closed', onClosed);
+    aboutSurface = {
+      webContents: view.webContents,
+      window: null,
+      dispose() {
+        if (!win.isDestroyed()) {
+          win.removeListener('resize', fit);
+          win.removeListener('closed', onClosed);
+          try {
+            win.contentView.removeChildView(view);
+          } catch (_) {
+            // already detached
+          }
+        }
+        if (!view.webContents.isDestroyed()) view.webContents.close();
+      },
+    };
+  } else {
+    const standalone = new BrowserWindow({
+      width: 420,
+      height: 460,
+      resizable: false,
+      minimizable: false,
+      maximizable: false,
+      fullscreenable: false,
+      title: 'À propos de Lasco',
+      backgroundColor: nativeTheme.shouldUseDarkColors ? '#1c1c1e' : '#ffffff',
+      webPreferences,
+    });
+    query.standalone = '1';
+    standalone.on('closed', () => {
+      if (aboutSurface && aboutSurface.window === standalone) aboutSurface = null;
+    });
+    aboutSurface = {
+      webContents: standalone.webContents,
+      window: standalone,
+      dispose() {
+        if (!standalone.isDestroyed()) standalone.close();
+      },
+    };
+  }
+  const wc = aboutSurface.webContents;
+  wc.on('will-navigate', (e) => e.preventDefault());
+  wc.setWindowOpenHandler(() => ({ action: 'deny' }));
+  wc.once('did-finish-load', () => {
+    if (!wc.isDestroyed()) wc.focus();
+  });
+  wc.loadFile(path.join(__dirname, 'about', 'about.html'), { query });
 }
 
 function refreshSettings() {
@@ -3442,6 +3564,34 @@ function registerWindowIPC() {
   const fromHostOpsSettings = (event) => !NO_AGENTS && fromSettings(event);
   ipcMain.on('settings-modal-close', (event) => {
     if (fromSettings(event)) closeSettings();
+  });
+  // --- À propos de Lasco (Desktop modal only) ---
+  const fromAbout = (event) => {
+    const wc = aboutWebContents();
+    return Boolean(
+      wc &&
+        event.sender === wc &&
+        event.senderFrame === event.sender.mainFrame &&
+        String(event.senderFrame.url).startsWith('file:')
+    );
+  };
+  ipcMain.on('about-modal-close', (event) => {
+    if (fromAbout(event)) closeAbout();
+  });
+  ipcMain.handle('about-modal-info', (event) => (fromAbout(event) ? aboutInfo() : null));
+  ipcMain.handle('about-modal-copy', (event) => {
+    if (!fromAbout(event)) return false;
+    clipboard.writeText(aboutInfo().versionText);
+    return true;
+  });
+  ipcMain.on('about-modal-open', (event, target) => {
+    if (!fromAbout(event)) return;
+    if (target === 'website') {
+      shell.openExternal('https://lascoapp.com');
+    } else if (target === 'updates') {
+      closeAbout();
+      openSettings('updates');
+    }
   });
   ipcMain.handle('settings-modal-state', (event) => {
     if (!fromSettings(event)) return null;
