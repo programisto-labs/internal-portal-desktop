@@ -54,7 +54,7 @@ function senderIsExtension(event) {
   }
 }
 
-function createExtensionsService({ electron, userDataDir, chromeVersion, isProtectedUrl = () => false, protectedOrigins = () => [] }) {
+function createExtensionsService({ electron, userDataDir, chromeVersion, isProtectedUrl = () => false, protectedOrigins = () => [], themes = null }) {
   const { session: sessionApi, BrowserWindow, dialog, ipcMain, nativeImage } = electron;
   const rootDir = path.join(userDataDir, 'extensions');
   /** profilId → registre (partagé par les sessions du profil). */
@@ -337,7 +337,16 @@ function createExtensionsService({ electron, userDataDir, chromeVersion, isProte
       });
       const manifest = downloaded.manifest;
       if (manifest.manifest_version !== 3 && manifest.manifest_version !== 2) throw new CrxError('manifest_invalid');
-      if (manifest.app || manifest.theme) throw new CrxError('unsupported_extension_type');
+      if (manifest.app) throw new CrxError('unsupported_extension_type');
+      if (manifest.theme) {
+        // Thème (docs/themes.md) : aucun code, jamais chargé dans une session. Installé et appliqué
+        // tout de suite, sans fenêtre d'autorisation (comme Chrome, qui propose « Annuler » après).
+        if (!themes) throw new CrxError('unsupported_extension_type');
+        const themeName = localizeManifestString(downloaded.dir, manifest, manifest.name, ctx.locales) || id;
+        const installed = themes.install(ctx.profileId, { id, dir: downloaded.dir, version: downloaded.version, name: themeName });
+        downloaded = null;
+        return installed.ok ? { ok: true, id, name: themeName, theme: true } : { ok: false, id, error: installed.error };
+      }
       const name = localizeManifestString(downloaded.dir, manifest, manifest.name, ctx.locales) || id;
       if (consent) {
         const accepted = await askConsent({
@@ -670,6 +679,7 @@ function createExtensionsService({ electron, userDataDir, chromeVersion, isProte
     const statusOf = (ctx, id) => {
       if (!isExtensionId(id)) return 'installable';
       if (blockedReasonFor(ctx.profileId, { id, source: 'store' })) return 'blocked_by_policy';
+      if (themes && themes.isInstalled(ctx.profileId, id)) return 'enabled';
       const entry = registryFor(ctx.profileId).get(id);
       if (!entry) return 'installable';
       return entry.enabled ? 'enabled' : 'disabled';
