@@ -6,7 +6,7 @@ const { EventEmitter } = require('node:events');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { HARNESSES, parseHarnessLine, loginMessageFromStderr } = require('../src/code-harness/harnesses');
+const { HARNESSES, harnessModelOf, parseHarnessLine, loginMessageFromStderr } = require('../src/code-harness/harnesses');
 const { createHarnessRunner, changedFiles, headCommit } = require('../src/code-harness/runner');
 const { createRunHistory } = require('../src/code-harness/history');
 const { planWorktree, intersectIncluded, nativeWorktreePath, createGitWorktree, readWorktree, excludeLocally } = require('../src/code-harness/worktree');
@@ -137,6 +137,20 @@ describe('harnais de code : lecture des événements', () => {
     assert.ok(HARNESSES.codex.args({ prompt: 'x', cwd: '/p' }).includes('workspace-write'));
     assert.ok(HARNESSES.cursor.args({ prompt: 'x' }).includes('stream-json'));
     assert.ok(HARNESSES.vibe.args({ prompt: 'x', cwd: '/p' }).includes('/p'));
+  });
+
+  it('modèle choisi : --model pour Claude Code et Codex, rien sinon', () => {
+    const claude = HARNESSES['claude-code'].args({ prompt: 'x', model: 'opus' });
+    assert.equal(claude[claude.indexOf('--model') + 1], 'opus');
+    assert.ok(!HARNESSES['claude-code'].args({ prompt: 'x' }).includes('--model'));
+    const codex = HARNESSES.codex.args({ prompt: 'x', cwd: '/p', model: 'gpt-6.2-sol' });
+    assert.equal(codex[codex.indexOf('--model') + 1], 'gpt-6.2-sol');
+    assert.equal(codex[codex.length - 1], 'x');
+    assert.equal(harnessModelOf('claude-code', 'sonnet'), 'sonnet');
+    assert.equal(harnessModelOf('claude-code', '--dangerously-skip-permissions'), null);
+    assert.equal(harnessModelOf('claude-code', 'a b'), null);
+    assert.equal(harnessModelOf('cursor', 'gpt-5'), null);
+    assert.equal(harnessModelOf('vibe', 'mistral'), null);
   });
 });
 
