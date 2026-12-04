@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.19.1](https://github.com/programisto-labs/internal-portal-desktop/compare/v2.19.0...v2.19.1) (2026-12-04)
+
+
+### Corrections
+
+* **release:** sortie de la signature File Provider lisible par GITHUB_ENV ([b28b953](https://github.com/programisto-labs/internal-portal-desktop/commit/b28b953c4869223da695633770599b4e47688cac))
+* **release:** sortie de la signature File Provider lisible par GITHUB_ENV ([4fe2d02](https://github.com/programisto-labs/internal-portal-desktop/commit/4fe2d027fd31f79d73c9fa3ce1fdfe8320c20ce2))
+
 ## [2.19.0](https://github.com/programisto-labs/internal-portal-desktop/compare/v2.18.2...v2.19.0) (2026-12-04)
 
 
