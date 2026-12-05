@@ -154,3 +154,21 @@ it('Ctrl+, opens the settings outside macOS, ⌘, on macOS', () => {
   assert.equal(isOpenSettingsShortcut({ ...key({ control: true }), type: 'keyUp' }, false), false);
   assert.equal(isOpenSettingsShortcut({ type: 'keyDown', key: 'a', control: true }, false), false);
 });
+
+describe('application menu « À propos de Lasco »', () => {
+  const aboutItem = (extra) =>
+    buildApplicationMenuTemplate({ isMac: true, state: null, closeTab: noop, closeWindow: noop, openSettings: noop, send: noop, ...extra })[0]
+      .submenu.find((i) => i.label === 'À propos de Lasco');
+
+  it('opens the Desktop modal instead of the native panel', () => {
+    let opened = 0;
+    const item = aboutItem({ openAbout: () => opened++ });
+    assert.equal(item.role, undefined);
+    item.click();
+    assert.equal(opened, 1);
+  });
+
+  it('falls back to the native panel without the modal', () => {
+    assert.equal(aboutItem({}).role, 'about');
+  });
+});
