@@ -70,7 +70,7 @@ jobs:
           cache: npm
 
       - name: Download the embedded front
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: bundled-front
           path: resources/front
@@ -222,7 +222,7 @@ jobs:
           cache: npm
 
       - name: Download the embedded front
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: bundled-front
           path: resources/front
@@ -269,7 +269,7 @@ jobs:
           cache: npm
 
       - name: Download the embedded front
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: bundled-front
           path: resources/front
