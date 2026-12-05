@@ -99,7 +99,7 @@ jobs:
           node -e "const m=require('./bundled-front/front-manifest.json'); if(!m.sha||!Number.isInteger(m.compat)) process.exit(1); console.log('front', m.sha, 'compat', m.compat)"
           echo "front_sha=$(node -p "require('./bundled-front/front-manifest.json').sha")" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: bundled-front
           path: bundled-front
