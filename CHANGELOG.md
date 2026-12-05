@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.21.2](https://github.com/programisto-labs/internal-portal-desktop/compare/v2.21.1...v2.21.2) (2026-12-05)
+
+
+### Corrections
+
+* **front:** embarquer le front d'internal-portal main 3999abc9
+
 ## [2.21.1](https://github.com/programisto-labs/internal-portal-desktop/compare/v2.21.0...v2.21.1) (2026-12-04)
 
 
