@@ -70,6 +70,7 @@ const { createPasswordController } = require('./passwords');
 const { createPasskeyController } = require('./passkeys');
 const { createPasswordPopover } = require('./password-popover');
 const { createFormAutofillController, FORM_AUTOFILL_OWNER } = require('./form-autofill');
+const { createCardAutofillController, CARD_AUTOFILL_OWNER, isPaymentFrameHost } = require('./card-autofill');
 const { createExternalAppLauncher, createExternalAppPermissionStore } = require('./external-apps');
 const {
   resolveRelayedShellShortcut,
@@ -568,6 +569,58 @@ function createBrowserTabManager({
     popover: popoverFor(FORM_AUTOFILL_OWNER),
   });
 
+  /**
+   * Cartes bancaires (docs/form-autofill.md, « Payment cards ») : même popover. Le remplissage passe par
+   * `executeJavaScript` dans le cadre principal et dans les cadres de paiement de la page (Stripe…), jamais
+   * par le monde isolé ; la carte n'est gardée nulle part.
+   */
+  const cardAutofill = createCardAutofillController({
+    emit: (channel, payload) => emitToRenderer(channel, payload),
+    getTabUrl: (tabId) => {
+      const entry = tabs.get(tabId);
+      if (!entry || entry.view.webContents.isDestroyed()) return '';
+      return entry.view.webContents.getURL();
+    },
+    sendToTab: (tabId, channel, payload) => {
+      const entry = tabs.get(tabId);
+      if (!entry || entry.view.webContents.isDestroyed()) return false;
+      entry.view.webContents.send(channel, payload);
+      return true;
+    },
+    fillFrames: async (tabId, { frameHost, script }) => {
+      const entry = tabs.get(tabId);
+      if (!entry || entry.view.webContents.isDestroyed()) return { filled: 0, types: [] };
+      const main = entry.view.webContents.mainFrame;
+      const targets = [main];
+      for (const frame of main.framesInSubtree) {
+        if (frame === main) continue;
+        let host = '';
+        try {
+          const url = new URL(frame.url);
+          if (url.protocol !== 'https:') continue;
+          host = url.hostname.toLowerCase();
+        } catch (_) {
+          continue;
+        }
+        // Le cadre désigné par la page (focus) ou un cadre de paiement connu ; jamais un autre cadre.
+        if (host === frameHost || isPaymentFrameHost(host)) targets.push(frame);
+      }
+      let filled = 0;
+      const types = new Set();
+      for (const frame of targets.slice(0, 12)) {
+        try {
+          const result = await frame.executeJavaScript(script, false);
+          if (result && Number.isInteger(result.filled)) filled += result.filled;
+          if (result && Array.isArray(result.types)) for (const type of result.types) types.add(type);
+        } catch (_) {
+          // Cadre parti ou refusé : les autres restent remplis.
+        }
+      }
+      return { filled, types: [...types] };
+    },
+    popover: popoverFor(CARD_AUTOFILL_OWNER),
+  });
+
   /** The popover under a field, shared by the password manager and the form autofill. */
   function popoverFor(owner) {
     return {
@@ -582,6 +635,7 @@ function createBrowserTabManager({
   function hideFieldPopovers() {
     passwords.hidePopover();
     formAutofill.hidePopover();
+    cardAutofill.hidePopover();
   }
 
   /** Autofill popover under login fields (docs/passwords.md): Desktop's own view over the tab view. */
@@ -897,6 +951,7 @@ function createBrowserTabManager({
     historyGestures.delete(tabId);
     passwords.forgetTab(tabId);
     formAutofill.forgetTab(tabId);
+    cardAutofill.forgetTab(tabId);
     passkeys.forgetTab(tabId);
     if (activeTabId === tabId) activeTabId = null;
     if (entry.htmlFullscreen) {
@@ -1430,6 +1485,7 @@ function createBrowserTabManager({
       }
       passwords.onNavigate(tabId, url);
       formAutofill.onNavigate(tabId, url);
+      cardAutofill.onNavigate(tabId, url);
       // Nouveau document : la cérémonie de l'ancien est finie.
       passkeys.forgetTab(tabId);
       applySiteZoom(wc, url);
@@ -1502,6 +1558,7 @@ function createBrowserTabManager({
       // l'onglet et revient à celui qui l'a ouvert, comme Chrome.
       passwords.forgetTab(tabId);
       formAutofill.forgetTab(tabId);
+      cardAutofill.forgetTab(tabId);
       passkeys.forgetTab(tabId);
       historyGestures.delete(tabId);
       tabs.delete(tabId);
@@ -3798,6 +3855,7 @@ function createBrowserTabManager({
     const frame = event.senderFrame;
     if (!frame || frame !== sender.mainFrame) return true;
     if (channel.startsWith('lasco-af:')) formAutofill.onMessage(tabId, frame.url, channel, payload);
+    else if (channel.startsWith('lasco-cc:')) cardAutofill.onMessage(tabId, frame.url, channel, payload);
     else passwords.onMessage(tabId, frame.url, channel, payload);
     return true;
   }
@@ -3880,6 +3938,8 @@ function createBrowserTabManager({
     handlePasskeyAbort,
     autofillSetProfiles: (payload) => formAutofill.setProfiles(payload),
     autofillFill: (payload) => formAutofill.fill(payload),
+    cardsSetCards: (payload) => cardAutofill.setCards(payload),
+    cardsFill: (payload) => cardAutofill.fill(payload),
     handlePasswordMessage,
     handlePasswordPopoverMessage,
     destroyAll,

@@ -205,6 +205,16 @@ const browserTabsBridge = {
     onUsed: (callback) => subscribe('browser-tab-autofill-used', callback),
     onAction: (callback) => subscribe('browser-tab-autofill-action', callback),
   },
+  /**
+   * Cartes bancaires du Coffre (docs/form-autofill.md, « Payment cards ») : suggestions sans numéro ni
+   * cryptogramme ; la carte n'arrive qu'à `fill`, pour une demande née d'un choix de la personne.
+   */
+  cards: {
+    setCards: (payload) => invokeBrowserTab('browser-cards-set', payload),
+    fill: (payload) => invokeBrowserTab('browser-cards-fill', payload),
+    onFillRequest: (callback) => subscribe('browser-tab-card-fill-request', callback),
+    onAction: (callback) => subscribe('browser-tab-card-action', callback),
+  },
   onState: onBrowserTabState,
   onOpenRequest: onBrowserTabOpenRequest,
   /** La page a fermé son onglet (`window.close()`, fenêtre de connexion OAuth) : { tabId }. */

@@ -2,7 +2,7 @@
 
 The in-app browser fills names, addresses, e-mail and phone fields from the person's saved
 addresses, like Chrome's « Addresses and more » (Safari « Contacts », Brave « Addresses »). Passwords
-stay with the password manager (`docs/passwords.md`); payment cards are not handled.
+stay with the password manager (`docs/passwords.md`); payment cards: see « Payment cards » below.
 
 The addresses live on the Lasco server (per account, encrypted). The portal (the trusted main
 window) reads them and pushes them to Desktop, which keeps them **in memory only**, never on disk.
@@ -67,3 +67,41 @@ Portal windows only (same `tabManagerFor` check as the other browser-tab channel
 - A fill is sent only if the tab still shows the host the popover was opened for.
 - Messages are accepted only from the main frame of a web view owned by the window's tab manager.
 - Tests: `scripts/test-form-autofill.js`.
+
+## Payment cards (`lascoDesktop.browserTabs.cards`)
+
+Cards of the portal's end-to-end Vault (ADR-006 of the portal), in the same popover, under card fields of
+the page **and of payment frames of another site** (Stripe, Adyen, Braintree, Checkout.com, Mollie…).
+Main process: `src/browser-tabs/card-autofill.js`; page: `password-preload.js` (« Cartes bancaires »).
+
+- `setCards({ enabled, cards?, labels? })` → `{ ok, enabled, count }`. `cards: [{ id, label, brand, last4,
+  expiry, expired }]`: suggestions only, **never the number nor the CVC** (a full number in `last4` is
+  dropped). `labels: { title, manage, expired }`. In memory only; `enabled: false` drops everything,
+  pending requests included.
+- `onFillRequest(cb)` → `{ tabId, host, frameHost?, cardId, requestId }` — the person picked a card in the
+  popover (trusted focus or click, popover armed after 300 ms). `requestId` is tied to that choice:
+  **single use, 2 min**, dropped by a navigation, a new choice in the tab or `setCards(false)`.
+- `fill({ tabId, host, requestId, card: { number, holder?, expMonth?, expYear?, cvc? } })` →
+  `{ ok: true, filled, types }` or `{ ok: false, error: 'unknown-request' | 'host-mismatch' | 'no-card-form'
+  | 'unsupported-page' | 'invalid-card' }`. The portal calls it once, after the OS identity check. Desktop
+  fills the main frame and the payment frames of the page (the frame that took the focus, `frameHost`, and
+  frames of known payment hosts, by registrable domain), then forgets the card: nothing is kept or logged.
+- `onAction(cb)` → `{ tabId, host, action: 'manage' }` — « Gérer les cartes… ».
+
+Fill rules:
+
+- Card field types: `autocomplete` `cc-number`, `cc-name` (`cc-given-name`, `cc-family-name`), `cc-exp`,
+  `cc-exp-month`, `cc-exp-year`, `cc-csc`, then hints in name, id, placeholder, aria-label, label (French,
+  English, German, Spanish, Italian, Dutch). The page runtime uses a copy of the same classifier
+  (`cardFieldTypeOf`, checked by the test).
+- The field in focus and the **empty** card fields of the same form (or of the frame); `<select>` for month
+  and year; expiry written as the field expects (`MM/AA`, `MM / AA`, `MM/AAAA`, two-digit year).
+- Filled fields carry `data-lasco-autofill="card"`: the agent's page state marks them sensitive (no value),
+  and an agent cannot type in them (`sensitive-field`), with or without `cc-*`.
+- **Never submits** the form. A payment frame is filled by `WebFrameMain.executeJavaScript` (the frame is the
+  card's recipient anyway); the isolated world of the page never sees the card.
+- Payment frame focus: the page loses the focus to a cross-site https `<iframe>` of a known payment host,
+  or titled like a card form: the popover opens under the frame.
+- Not in private windows (methods refused), main-frame preload only, https only (plus local hosts).
+- Tests: `scripts/test-card-autofill.js` (classifier, expiry, controller, single-use requests, fill script
+  run against a fake frame).

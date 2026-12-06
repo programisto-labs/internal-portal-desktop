@@ -809,6 +809,181 @@ ipcRenderer.on('lasco-pw:fill-otp', (_event, payload) => {
 });
 
 /* ------------------------------------------------------------------------------------------------
+ * Cartes bancaires (docs/form-autofill.md, « Payment cards ») : un champ de carte de la page, ou un cadre
+ * de paiement d'un autre site (Stripe, Adyen…) qui prend le focus, ouvre le popover de Desktop. Le
+ * remplissage est fait par le processus principal dans chaque cadre concerné : la carte ne passe pas par
+ * ce monde isolé. Événements de confiance seulement.
+ * ---------------------------------------------------------------------------------------------- */
+
+// card-field:start
+/** Type de champ de carte d'après ses attributs (`autocomplete` d'abord, puis nom, id, libellés). Copie de card-autofill.js (vérifiée par scripts/test-card-autofill.js). */
+function cardFieldTypeOf(attrs) {
+  const autocomplete = String(attrs.autocomplete || '').toLowerCase().trim().split(/\s+/).pop();
+  const BY_AUTOCOMPLETE = {
+    'cc-number': 'number',
+    'cc-name': 'holder',
+    'cc-given-name': 'holder',
+    'cc-family-name': 'holder',
+    'cc-exp': 'exp',
+    'cc-exp-month': 'expMonth',
+    'cc-exp-year': 'expYear',
+    'cc-csc': 'cvc',
+  };
+  if (BY_AUTOCOMPLETE[autocomplete]) return BY_AUTOCOMPLETE[autocomplete];
+  if (autocomplete && autocomplete !== 'on' && autocomplete !== 'off') return null;
+  const type = String(attrs.type || '').toLowerCase();
+  if (type && !['text', 'tel', 'number', 'select', 'password'].includes(type)) return null;
+  const hint = [attrs.name, attrs.id, attrs.placeholder, attrs.ariaLabel, attrs.label, attrs.dataElement]
+    .filter(Boolean)
+    .join(' ')
+    .toLowerCase();
+  if (!hint) return null;
+  if (/coupon|promo|gift|cadeau|iban|bic\b|search|recherche/.test(hint)) return null;
+  if (/cvc|cvv|csc|cvn|cryptogram|security.?code|code.?de.?s[ée]curit|card.?verification|card.?code|pr[üu]fnummer/.test(hint)) return 'cvc';
+  if (/card.?holder|name.?on.?card|holder.?name|titulaire|nom.?sur.?la.?carte|nom.?du.?porteur|karteninhaber|titular/.test(hint)) return 'holder';
+  if (/exp.*(month|mois|mm\b|monat|mes\b)|(month|mois|monat)\b.*exp|^cc.?month|card.?month/.test(hint)) return 'expMonth';
+  if (/exp.*(year|ann[ée]e|yy|aa\b|jahr|a[ñn]o)|(year|ann[ée]e|jahr)\b.*exp|^cc.?year|card.?year/.test(hint)) return 'expYear';
+  if (/expir|exp.?date|date.?d.?exp|valid.?(thru|until)|mm.?\/.?(yy|aa)|ablauf|caducidad|scadenza|vervaldatum/.test(hint)) return 'exp';
+  if (/card.?num|cardnumber|cc.?num|credit.?card|num[ée]ro.?(de.?)?(la.?)?carte|num.?carte|kartennummer|n[úu]mero.?(de.?)?tarjeta|numero.?carta|kaartnummer|\bpan\b/.test(hint)) return 'number';
+  return null;
+}
+// card-field:end
+
+const CC_FIELD_THROTTLE_MS = 800;
+const CC_PAYMENT_FRAME_HOST = /(^|\.)(stripe\.com|stripe\.network|adyen\.com|braintreegateway\.com|braintree-api\.com|checkout\.com|mollie\.com|payplug\.com|payzen\.eu|lyra\.com|worldpay\.com|squareup\.com|recurly\.com|chargebee\.com|paddle\.com|paypal\.com|hipay\.com|stancer\.com|monei\.com|gocardless\.com)$/;
+const CC_FRAME_HINT = /card|carte|paiement|payment|cvc|cvv|kreditkarte|tarjeta|carta/i;
+let ccField = null;
+let ccOpen = false;
+let ccHighlighted = false;
+let ccLastFieldAt = 0;
+
+function ccAttrsOf(el) {
+  let label = '';
+  if (el.labels && el.labels.length) label = el.labels[0].textContent || '';
+  return {
+    autocomplete: el.getAttribute('autocomplete') || '',
+    type: el.tagName === 'SELECT' ? 'select' : el.getAttribute('type') || 'text',
+    name: el.getAttribute('name') || '',
+    id: el.id || '',
+    placeholder: el.getAttribute('placeholder') || '',
+    ariaLabel: el.getAttribute('aria-label') || '',
+    label: label.trim().slice(0, 80),
+    dataElement: el.getAttribute('data-elements-stable-field-name') || '',
+  };
+}
+
+function ccReport(target, fieldType, frameHost) {
+  const at = Date.now();
+  if (at - ccLastFieldAt < CC_FIELD_THROTTLE_MS && ccField === target) return;
+  ccLastFieldAt = at;
+  ccField = target;
+  const rect = target.getBoundingClientRect();
+  ipcRenderer.send('lasco-cc:field', {
+    fieldType,
+    rect: { x: rect.left, y: rect.top, width: rect.width, height: rect.height },
+    ...(frameHost ? { frameHost } : {}),
+  });
+}
+
+function ccFieldOf(target) {
+  if (!(target instanceof HTMLInputElement || target instanceof HTMLSelectElement)) return null;
+  if (target.disabled || target.readOnly) return null;
+  return cardFieldTypeOf(ccAttrsOf(target));
+}
+
+function ccOnField(target) {
+  if (filling) return;
+  const type = ccFieldOf(target);
+  if (type) ccReport(target, type, null);
+}
+
+function ccLeave(reason) {
+  if (!ccOpen && reason !== 'blur') return;
+  ipcRenderer.send('lasco-cc:field-leave', { reason });
+}
+
+ipcRenderer.on('lasco-cc:popover', (_event, state) => {
+  ccOpen = Boolean(state && state.open === true);
+  ccHighlighted = false;
+});
+
+document.addEventListener(
+  'focusin',
+  (event) => {
+    if (event.isTrusted) ccOnField(event.target);
+  },
+  true,
+);
+document.addEventListener(
+  'pointerdown',
+  (event) => {
+    if (!event.isTrusted || event.button !== 0) return;
+    if (ccOpen && event.target === ccField) return;
+    ccOnField(event.target);
+  },
+  true,
+);
+document.addEventListener(
+  'focusout',
+  (event) => {
+    if (event.isTrusted && event.target === ccField) ccLeave('blur');
+  },
+  true,
+);
+document.addEventListener(
+  'input',
+  (event) => {
+    if (event.isTrusted && event.target === ccField) ccLeave('input');
+  },
+  true,
+);
+window.addEventListener('scroll', () => ccLeave('scroll'), { capture: true, passive: true });
+document.addEventListener(
+  'keydown',
+  (event) => {
+    if (!event.isTrusted || !ccOpen || event.target !== ccField) return;
+    const key = event.key;
+    if (key === 'Tab') {
+      ccLeave('tab');
+      return;
+    }
+    if (key === 'Enter' && !ccHighlighted) return;
+    if (key === 'ArrowDown' || key === 'ArrowUp' || key === 'Escape' || key === 'Enter') {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (key === 'ArrowDown' || key === 'ArrowUp') ccHighlighted = true;
+      ipcRenderer.send('lasco-cc:key', { key });
+    }
+  },
+  true,
+);
+
+// Le focus passe dans un cadre de paiement d'un autre site : la page perd le focus et l'élément actif
+// devient l'iframe. Le popover s'ouvre sous le cadre ; le processus principal remplit ce cadre.
+window.addEventListener('blur', (event) => {
+  if (!event.isTrusted || filling) return;
+  setTimeout(() => {
+    const frame = document.activeElement;
+    if (!(frame instanceof HTMLIFrameElement)) return;
+    let host = '';
+    try {
+      const url = new URL(frame.src, location.href);
+      if (url.protocol !== 'https:') return;
+      host = url.hostname.toLowerCase();
+    } catch (_) {
+      return;
+    }
+    if (host === location.hostname.toLowerCase()) return;
+    const hint = `${frame.title || ''} ${frame.name || ''} ${frame.getAttribute('aria-label') || ''}`;
+    if (!CC_PAYMENT_FRAME_HOST.test(host) && !CC_FRAME_HINT.test(hint)) return;
+    ccReport(frame, 'number', host);
+  }, 0);
+});
+window.addEventListener('focus', (event) => {
+  if (event.isTrusted && ccField instanceof HTMLIFrameElement) ccLeave('blur');
+});
+
+/* ------------------------------------------------------------------------------------------------
  * Passkeys (docs/passkeys-provider.md) : Lasco Desktop sert les passkeys du Coffre aux sites, comme un
  * gestionnaire de mots de passe. `navigator.credentials.create` / `.get` (option `publicKey`) sont
  * enveloppés dans le monde de la page par un script court ; les options partent, en JSON, au processus
