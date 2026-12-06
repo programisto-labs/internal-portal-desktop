@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.22.0](https://github.com/programisto-labs/internal-portal-desktop/compare/v2.21.5...v2.22.0) (2026-12-06)
+
+
+### Nouveautés
+
+* **about:** modale « À propos de Lasco » au style de Lasco ([f8eec4d](https://github.com/programisto-labs/internal-portal-desktop/commit/f8eec4d9eb1d46e0c25b85e5ae72bdd4072809ea))
+
 ## [2.21.5](https://github.com/programisto-labs/internal-portal-desktop/compare/v2.21.4...v2.21.5) (2026-12-06)
 
 
