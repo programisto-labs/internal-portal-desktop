@@ -754,3 +754,418 @@ const forgetSleepEditedFields = (event) => {
 };
 window.addEventListener('submit', forgetSleepEditedFields, true);
 window.addEventListener('reset', forgetSleepEditedFields, true);
+
+/* ------------------------------------------------------------------------------------------------
+ * Codes à usage unique (docs/passwords.md, « One-time codes ») : le portail a calculé le code TOTP de
+ * l'identifiant qu'il vient de remplir ; Desktop le saisit dans le champ de code de la page. Jamais un
+ * champ qu'on ne reconnaît pas : `autocomplete="one-time-code"`, un champ de code unique, ou une rangée
+ * de cases d'un chiffre.
+ * ---------------------------------------------------------------------------------------------- */
+
+const OTP_HINT = /otp|one.?time|2fa|mfa|totp|verif|code|token|\bpin\b|authenticat|security.?code/i;
+const OTP_TYPES = new Set(['', 'text', 'tel', 'number']);
+
+function isOtpInput(el) {
+  return el instanceof HTMLInputElement && OTP_TYPES.has(inputType(el)) && !el.disabled && !el.readOnly && isVisible(el);
+}
+
+/** Champ(s) de code de la page : `{ single }` ou `{ boxes }` (une case par chiffre), sinon null. */
+function oneTimeCodeTarget(length) {
+  const inputs = [...document.querySelectorAll('input')].filter(isOtpInput);
+  const tagged = inputs.filter((el) => String(el.getAttribute('autocomplete') || '').toLowerCase().split(/\s+/).includes('one-time-code'));
+  if (tagged.length === 1 && Number(tagged[0].maxLength) !== 1) return { single: tagged[0] };
+  const boxes = inputs.filter((el) => Number(el.maxLength) === 1);
+  if (boxes.length === length) return { boxes };
+  const hinted = inputs.filter((el) => {
+    const max = Number(el.maxLength);
+    const hint = `${el.name || ''} ${el.id || ''} ${el.placeholder || ''} ${el.getAttribute('aria-label') || ''} ${labelTextOf(el)}`;
+    return OTP_HINT.test(hint) && (max <= 0 || (max >= length && max <= 10));
+  });
+  return hinted.length === 1 ? { single: hinted[0] } : null;
+}
+
+ipcRenderer.on('lasco-pw:fill-otp', (_event, payload) => {
+  const requestId = payload && payload.requestId;
+  const code = payload && typeof payload.code === 'string' && /^\d{4,10}$/.test(payload.code) ? payload.code : '';
+  const result = { requestId, code: false, submitted: false };
+  filling = true;
+  try {
+    const target = code ? oneTimeCodeTarget(code.length) : null;
+    if (target && target.single) {
+      setFieldValue(target.single, code);
+      result.code = true;
+      if (payload.submit === true) result.submitted = submitFrom(target.single);
+    } else if (target && target.boxes) {
+      target.boxes.forEach((el, i) => setFieldValue(el, code[i]));
+      result.code = true;
+      if (payload.submit === true) result.submitted = submitFrom(target.boxes[target.boxes.length - 1]);
+    }
+  } catch (_) {
+    // Page laissée telle quelle : « pas de champ de code ».
+  } finally {
+    filling = false;
+  }
+  ipcRenderer.send('lasco-pw:fill-otp-result', result);
+});
+
+/* ------------------------------------------------------------------------------------------------
+ * Cartes bancaires (docs/form-autofill.md, « Payment cards ») : un champ de carte de la page, ou un cadre
+ * de paiement d'un autre site (Stripe, Adyen…) qui prend le focus, ouvre le popover de Desktop. Le
+ * remplissage est fait par le processus principal dans chaque cadre concerné : la carte ne passe pas par
+ * ce monde isolé. Événements de confiance seulement.
+ * ---------------------------------------------------------------------------------------------- */
+
+// card-field:start
+/** Type de champ de carte d'après ses attributs (`autocomplete` d'abord, puis nom, id, libellés). Copie de card-autofill.js (vérifiée par scripts/test-card-autofill.js). */
+function cardFieldTypeOf(attrs) {
+  const autocomplete = String(attrs.autocomplete || '').toLowerCase().trim().split(/\s+/).pop();
+  const BY_AUTOCOMPLETE = {
+    'cc-number': 'number',
+    'cc-name': 'holder',
+    'cc-given-name': 'holder',
+    'cc-family-name': 'holder',
+    'cc-exp': 'exp',
+    'cc-exp-month': 'expMonth',
+    'cc-exp-year': 'expYear',
+    'cc-csc': 'cvc',
+  };
+  if (BY_AUTOCOMPLETE[autocomplete]) return BY_AUTOCOMPLETE[autocomplete];
+  if (autocomplete && autocomplete !== 'on' && autocomplete !== 'off') return null;
+  const type = String(attrs.type || '').toLowerCase();
+  if (type && !['text', 'tel', 'number', 'select', 'password'].includes(type)) return null;
+  const hint = [attrs.name, attrs.id, attrs.placeholder, attrs.ariaLabel, attrs.label, attrs.dataElement]
+    .filter(Boolean)
+    .join(' ')
+    .toLowerCase();
+  if (!hint) return null;
+  if (/coupon|promo|gift|cadeau|iban|bic\b|search|recherche/.test(hint)) return null;
+  if (/cvc|cvv|csc|cvn|cryptogram|security.?code|code.?de.?s[ée]curit|card.?verification|card.?code|pr[üu]fnummer/.test(hint)) return 'cvc';
+  if (/card.?holder|name.?on.?card|holder.?name|titulaire|nom.?sur.?la.?carte|nom.?du.?porteur|karteninhaber|titular/.test(hint)) return 'holder';
+  if (/exp.*(month|mois|mm\b|monat|mes\b)|(month|mois|monat)\b.*exp|^cc.?month|card.?month/.test(hint)) return 'expMonth';
+  if (/exp.*(year|ann[ée]e|yy|aa\b|jahr|a[ñn]o)|(year|ann[ée]e|jahr)\b.*exp|^cc.?year|card.?year/.test(hint)) return 'expYear';
+  if (/expir|exp.?date|date.?d.?exp|valid.?(thru|until)|mm.?\/.?(yy|aa)|ablauf|caducidad|scadenza|vervaldatum/.test(hint)) return 'exp';
+  if (/card.?num|cardnumber|cc.?num|credit.?card|num[ée]ro.?(de.?)?(la.?)?carte|num.?carte|kartennummer|n[úu]mero.?(de.?)?tarjeta|numero.?carta|kaartnummer|\bpan\b/.test(hint)) return 'number';
+  return null;
+}
+// card-field:end
+
+const CC_FIELD_THROTTLE_MS = 800;
+const CC_PAYMENT_FRAME_HOST = /(^|\.)(stripe\.com|stripe\.network|adyen\.com|braintreegateway\.com|braintree-api\.com|checkout\.com|mollie\.com|payplug\.com|payzen\.eu|lyra\.com|worldpay\.com|squareup\.com|recurly\.com|chargebee\.com|paddle\.com|paypal\.com|hipay\.com|stancer\.com|monei\.com|gocardless\.com)$/;
+const CC_FRAME_HINT = /card|carte|paiement|payment|cvc|cvv|kreditkarte|tarjeta|carta/i;
+let ccField = null;
+let ccOpen = false;
+let ccHighlighted = false;
+let ccLastFieldAt = 0;
+
+function ccAttrsOf(el) {
+  let label = '';
+  if (el.labels && el.labels.length) label = el.labels[0].textContent || '';
+  return {
+    autocomplete: el.getAttribute('autocomplete') || '',
+    type: el.tagName === 'SELECT' ? 'select' : el.getAttribute('type') || 'text',
+    name: el.getAttribute('name') || '',
+    id: el.id || '',
+    placeholder: el.getAttribute('placeholder') || '',
+    ariaLabel: el.getAttribute('aria-label') || '',
+    label: label.trim().slice(0, 80),
+    dataElement: el.getAttribute('data-elements-stable-field-name') || '',
+  };
+}
+
+function ccReport(target, fieldType, frameHost) {
+  const at = Date.now();
+  if (at - ccLastFieldAt < CC_FIELD_THROTTLE_MS && ccField === target) return;
+  ccLastFieldAt = at;
+  ccField = target;
+  const rect = target.getBoundingClientRect();
+  ipcRenderer.send('lasco-cc:field', {
+    fieldType,
+    rect: { x: rect.left, y: rect.top, width: rect.width, height: rect.height },
+    ...(frameHost ? { frameHost } : {}),
+  });
+}
+
+function ccFieldOf(target) {
+  if (!(target instanceof HTMLInputElement || target instanceof HTMLSelectElement)) return null;
+  if (target.disabled || target.readOnly) return null;
+  return cardFieldTypeOf(ccAttrsOf(target));
+}
+
+function ccOnField(target) {
+  if (filling) return;
+  const type = ccFieldOf(target);
+  if (type) ccReport(target, type, null);
+}
+
+function ccLeave(reason) {
+  if (!ccOpen && reason !== 'blur') return;
+  ipcRenderer.send('lasco-cc:field-leave', { reason });
+}
+
+ipcRenderer.on('lasco-cc:popover', (_event, state) => {
+  ccOpen = Boolean(state && state.open === true);
+  ccHighlighted = false;
+});
+
+document.addEventListener(
+  'focusin',
+  (event) => {
+    if (event.isTrusted) ccOnField(event.target);
+  },
+  true,
+);
+document.addEventListener(
+  'pointerdown',
+  (event) => {
+    if (!event.isTrusted || event.button !== 0) return;
+    if (ccOpen && event.target === ccField) return;
+    ccOnField(event.target);
+  },
+  true,
+);
+document.addEventListener(
+  'focusout',
+  (event) => {
+    if (event.isTrusted && event.target === ccField) ccLeave('blur');
+  },
+  true,
+);
+document.addEventListener(
+  'input',
+  (event) => {
+    if (event.isTrusted && event.target === ccField) ccLeave('input');
+  },
+  true,
+);
+window.addEventListener('scroll', () => ccLeave('scroll'), { capture: true, passive: true });
+document.addEventListener(
+  'keydown',
+  (event) => {
+    if (!event.isTrusted || !ccOpen || event.target !== ccField) return;
+    const key = event.key;
+    if (key === 'Tab') {
+      ccLeave('tab');
+      return;
+    }
+    if (key === 'Enter' && !ccHighlighted) return;
+    if (key === 'ArrowDown' || key === 'ArrowUp' || key === 'Escape' || key === 'Enter') {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (key === 'ArrowDown' || key === 'ArrowUp') ccHighlighted = true;
+      ipcRenderer.send('lasco-cc:key', { key });
+    }
+  },
+  true,
+);
+
+// Le focus passe dans un cadre de paiement d'un autre site : la page perd le focus et l'élément actif
+// devient l'iframe. Le popover s'ouvre sous le cadre ; le processus principal remplit ce cadre.
+window.addEventListener('blur', (event) => {
+  if (!event.isTrusted || filling) return;
+  setTimeout(() => {
+    const frame = document.activeElement;
+    if (!(frame instanceof HTMLIFrameElement)) return;
+    let host = '';
+    try {
+      const url = new URL(frame.src, location.href);
+      if (url.protocol !== 'https:') return;
+      host = url.hostname.toLowerCase();
+    } catch (_) {
+      return;
+    }
+    if (host === location.hostname.toLowerCase()) return;
+    const hint = `${frame.title || ''} ${frame.name || ''} ${frame.getAttribute('aria-label') || ''}`;
+    if (!CC_PAYMENT_FRAME_HOST.test(host) && !CC_FRAME_HINT.test(hint)) return;
+    ccReport(frame, 'number', host);
+  }, 0);
+});
+window.addEventListener('focus', (event) => {
+  if (event.isTrusted && ccField instanceof HTMLIFrameElement) ccLeave('blur');
+});
+
+/* ------------------------------------------------------------------------------------------------
+ * Passkeys (docs/passkeys-provider.md) : Lasco Desktop sert les passkeys du Coffre aux sites, comme un
+ * gestionnaire de mots de passe. `navigator.credentials.create` / `.get` (option `publicKey`) sont
+ * enveloppés dans le monde de la page par un script court ; les options partent, en JSON, au processus
+ * principal, qui contrôle l'origine (lue sur le cadre, jamais dans la demande), le rpId et fabrique
+ * `clientDataJSON`. Le portail demande à la personne et signe. Sans réponse de Lasco (Coffre absent,
+ * « Utiliser un autre appareil »), la page retrouve le WebAuthn de Chromium.
+ * Le script de la page ne reçoit que deux fonctions (demander, annuler) : ni `ipcRenderer`, ni rien
+ * d'autre d'Electron.
+ * ---------------------------------------------------------------------------------------------- */
+
+// passkey-shim:start
+/** Exécuté dans le monde principal de la page (`contextBridge.executeInMainWorld`) : aucune variable extérieure. */
+function installPasskeyShim(requestPasskey, abortPasskey) {
+  const creds = navigator.credentials;
+  if (!creds || typeof creds.create !== 'function' || typeof creds.get !== 'function') return;
+  const nativeCreate = creds.create.bind(creds);
+  const nativeGet = creds.get.bind(creds);
+  const toBytes = (source) => {
+    if (source instanceof ArrayBuffer) return new Uint8Array(source);
+    if (ArrayBuffer.isView(source)) return new Uint8Array(source.buffer, source.byteOffset, source.byteLength);
+    return null;
+  };
+  const b64 = (source) => {
+    const bytes = toBytes(source);
+    if (!bytes) return undefined;
+    let binary = '';
+    for (let i = 0; i < bytes.length; i += 1) binary += String.fromCharCode(bytes[i]);
+    return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  };
+  const buffer = (value) => {
+    const s = String(value || '');
+    const binary = atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4));
+    const out = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) out[i] = binary.charCodeAt(i);
+    return out.buffer;
+  };
+  const descriptors = (list) =>
+    Array.isArray(list) ? list.slice(0, 64).map((d) => ({ type: d && d.type, id: b64(d && d.id) })) : undefined;
+  const serialize = (kind, pk) => {
+    if (kind === 'create') {
+      return {
+        rp: pk.rp ? { id: pk.rp.id, name: pk.rp.name } : {},
+        user: pk.user ? { id: b64(pk.user.id), name: pk.user.name, displayName: pk.user.displayName } : null,
+        challenge: b64(pk.challenge),
+        pubKeyCredParams: Array.isArray(pk.pubKeyCredParams)
+          ? pk.pubKeyCredParams.map((p) => ({ type: p && p.type, alg: p && p.alg }))
+          : [],
+        timeout: pk.timeout,
+        excludeCredentials: descriptors(pk.excludeCredentials),
+        authenticatorSelection: pk.authenticatorSelection
+          ? { residentKey: pk.authenticatorSelection.residentKey, userVerification: pk.authenticatorSelection.userVerification }
+          : undefined,
+        extensions: pk.extensions ? { credProps: pk.extensions.credProps === true } : undefined,
+      };
+    }
+    return {
+      rpId: pk.rpId,
+      challenge: b64(pk.challenge),
+      timeout: pk.timeout,
+      allowCredentials: descriptors(pk.allowCredentials),
+      userVerification: pk.userVerification,
+    };
+  };
+  const define = (target, props) => {
+    for (const key of Object.keys(props)) {
+      Object.defineProperty(target, key, { value: props[key], enumerable: true, configurable: true });
+    }
+    return target;
+  };
+  const proto = (name) => (typeof window[name] === 'function' && window[name].prototype) || Object.prototype;
+  const credentialOf = (kind, c) => {
+    const r = c.response;
+    const response = Object.create(proto(kind === 'create' ? 'AuthenticatorAttestationResponse' : 'AuthenticatorAssertionResponse'));
+    if (kind === 'create') {
+      define(response, {
+        clientDataJSON: buffer(r.clientDataJSON),
+        attestationObject: buffer(r.attestationObject),
+        getAuthenticatorData: () => buffer(r.authenticatorData),
+        getPublicKey: () => buffer(r.publicKey),
+        getPublicKeyAlgorithm: () => r.publicKeyAlgorithm,
+        getTransports: () => r.transports.slice(),
+      });
+    } else {
+      define(response, {
+        clientDataJSON: buffer(r.clientDataJSON),
+        authenticatorData: buffer(r.authenticatorData),
+        signature: buffer(r.signature),
+        userHandle: r.userHandle ? buffer(r.userHandle) : null,
+      });
+    }
+    const extensions = c.clientExtensionResults || {};
+    return define(Object.create(proto('PublicKeyCredential')), {
+      id: c.id,
+      rawId: buffer(c.rawId),
+      type: 'public-key',
+      authenticatorAttachment: 'platform',
+      response,
+      getClientExtensionResults: () => JSON.parse(JSON.stringify(extensions)),
+      toJSON: () => ({
+        id: c.id,
+        rawId: c.rawId,
+        type: 'public-key',
+        authenticatorAttachment: 'platform',
+        clientExtensionResults: JSON.parse(JSON.stringify(extensions)),
+        response: JSON.parse(JSON.stringify(r)),
+      }),
+    });
+  };
+  const errorOf = (code) => {
+    if (code === 'invalid-state') return new DOMException('The authenticator already holds a credential for this account.', 'InvalidStateError');
+    if (code === 'security') return new DOMException('The relying party ID is not a registrable domain suffix of the origin.', 'SecurityError');
+    return new DOMException('The operation either timed out or was not allowed.', 'NotAllowedError');
+  };
+  let seq = 0;
+  const handle = async (kind, options, native) => {
+    const pk = options && options.publicKey;
+    // Hors `publicKey`, cadre imbriqué, ou remplissage automatique (`mediation: 'conditional'`) : Chromium.
+    if (!pk || window !== window.top || options.mediation === 'conditional') return native(options);
+    const signal = options.signal;
+    if (signal && signal.aborted) throw signal.reason || new DOMException('The operation was aborted.', 'AbortError');
+    seq += 1;
+    const id = `pk${Date.now().toString(36)}${seq}`;
+    let payload;
+    try {
+      payload = { kind, id, publicKey: serialize(kind, pk) };
+    } catch (_) {
+      return native(options);
+    }
+    let onAbort = null;
+    const aborted = signal
+      ? new Promise((_resolve, reject) => {
+          onAbort = () => {
+            abortPasskey(id);
+            reject(signal.reason || new DOMException('The operation was aborted.', 'AbortError'));
+          };
+          signal.addEventListener('abort', onAbort, { once: true });
+        })
+      : null;
+    let answer;
+    try {
+      const raw = await (aborted ? Promise.race([requestPasskey(payload), aborted]) : requestPasskey(payload));
+      answer = JSON.parse(raw);
+    } finally {
+      if (signal && onAbort) signal.removeEventListener('abort', onAbort);
+    }
+    if (answer && answer.ok === true && answer.credential) return credentialOf(kind, answer.credential);
+    if (!answer || answer.error === 'fallback') return native(options);
+    throw errorOf(answer.error);
+  };
+  creds.create = function create(options) {
+    return handle('create', options, nativeCreate);
+  };
+  creds.get = function get(options) {
+    return handle('get', options, nativeGet);
+  };
+  const PKC = window.PublicKeyCredential;
+  if (PKC && typeof PKC.isUserVerifyingPlatformAuthenticatorAvailable === 'function') {
+    const nativeAvailable = PKC.isUserVerifyingPlatformAuthenticatorAvailable.bind(PKC);
+    PKC.isUserVerifyingPlatformAuthenticatorAvailable = async function isUserVerifyingPlatformAuthenticatorAvailable() {
+      try {
+        const answer = JSON.parse(await requestPasskey({ kind: 'probe' }));
+        if (answer && answer.ok === true) return true;
+      } catch (_) {
+        // Repli : réponse de Chromium.
+      }
+      return nativeAvailable();
+    };
+  }
+}
+// passkey-shim:end
+
+try {
+  const { contextBridge } = require('electron');
+  if (contextBridge && typeof contextBridge.executeInMainWorld === 'function' && window === window.top) {
+    contextBridge.executeInMainWorld({
+      func: installPasskeyShim,
+      args: [
+        (payload) => ipcRenderer.invoke('lasco-pk:request', payload),
+        (id) => ipcRenderer.send('lasco-pk:abort', { id: String(id || '').slice(0, 64) }),
+      ],
+    });
+  }
+} catch (_) {
+  // Ancien Electron : la page garde le WebAuthn de Chromium.
+}

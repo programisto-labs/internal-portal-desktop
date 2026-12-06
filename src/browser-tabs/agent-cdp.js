@@ -141,6 +141,8 @@ function isSensitiveField(attributes = {}) {
   const tag = String(attributes.__tag || '').toLowerCase();
   const type = String(attributes.type || '').toLowerCase();
   if (type === 'password') return true;
+  // Rempli depuis une carte du Coffre (docs/form-autofill.md, « Payment cards ») : jamais lu ni modifié par un agent.
+  if (attributes['data-lasco-autofill'] === 'card') return true;
   if (tag && tag !== 'input' && tag !== 'textarea' && !attributes.contenteditable) return false;
   if (['checkbox', 'radio', 'submit', 'button', 'reset', 'image', 'hidden', 'file', 'range', 'color'].includes(type)) return false;
   const autocomplete = String(attributes.autocomplete || '').toLowerCase().split(/\s+/);
@@ -451,6 +453,7 @@ const DESCRIBE_NODE_FN = `function () {
       placeholder: el.getAttribute('placeholder') || '',
       'aria-label': el.getAttribute('aria-label') || '',
       contenteditable: el.isContentEditable ? 'true' : '',
+      'data-lasco-autofill': el.getAttribute('data-lasco-autofill') || '',
     },
   };
 }`;

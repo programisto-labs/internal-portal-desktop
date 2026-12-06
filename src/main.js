@@ -1,4 +1,4 @@
-const { app, BrowserWindow, WebContentsView, clipboard, ipcMain, nativeImage, nativeTheme, dialog, shell, Menu, Notification, screen, Tray, globalShortcut, session, systemPreferences, net } = require('electron');
+const { app, BrowserWindow, WebContentsView, clipboard, ipcMain, nativeImage, nativeTheme, dialog, shell, Menu, Notification, screen, Tray, globalShortcut, session, systemPreferences, net, safeStorage } = require('electron');
 const bundledFront = require('./bundled-front');
 // app:// must be privileged before ready. The handler is installed once the bundle is accepted.
 bundledFront.registerPrivilegedScheme();
@@ -65,7 +65,9 @@ const {
 } = require('./browser-tabs/history-gesture');
 const { commandPaletteMessage, commandPaletteShellKind } = require('./browser-tabs/shell-shortcuts');
 const { FORM_AUTOFILL_PAGE_CHANNELS } = require('./browser-tabs/form-autofill');
+const { CARD_PAGE_CHANNELS } = require('./browser-tabs/card-autofill');
 const { createVaultAuth } = require('./vault-auth');
+const { createVaultKeys } = require('./vault-keys');
 const {
   sanitizeTabDescriptor,
   sanitizeTabSummary,
@@ -158,6 +160,7 @@ function getHttpsFirst() {
 }
 const { WEB_PAGE_CHANNELS: ADBLOCK_PAGE_CHANNELS } = require('./browser-tabs/adblock');
 const { WEBSTORE_IPC_CHANNELS } = require('./extensions/webstore-ipc');
+const { PASSKEY_PAGE_CHANNELS } = require('./browser-tabs/passkeys');
 
 /**
  * Barrière IPC (docs/security.md) : posée avant tout gestionnaire. Une page web (onglet, fenêtre
@@ -168,7 +171,10 @@ const ipcGate = createIpcGate({
   webChannels: [
     ...PASSWORD_PAGE_CHANNELS,
     ...FORM_AUTOFILL_PAGE_CHANNELS,
+    ...CARD_PAGE_CHANNELS,
     ...ADBLOCK_PAGE_CHANNELS,
+    // Demandes WebAuthn des pages (docs/passkeys-provider.md) : le gestionnaire vérifie l'onglet et l'origine.
+    ...PASSKEY_PAGE_CHANNELS,
     HISTORY_WHEEL_CHANNEL,
     // Page du Chrome Web Store seulement : le gestionnaire ignore toute autre origine.
     ...WEBSTORE_IPC_CHANNELS,
@@ -4138,9 +4144,16 @@ function registerWindowIPC() {
     'browser-password-take-capture': 'passwordTakeCapture',
     'browser-password-dismiss-capture': 'passwordDismissCapture',
     'browser-password-fill': 'passwordFill',
+    'browser-password-fill-otp': 'passwordFillOneTimeCode',
+    // Fournisseur de passkeys des onglets web (docs/passkeys-provider.md).
+    'browser-passkey-set-enabled': 'passkeySetEnabled',
+    'browser-passkey-respond': 'passkeyRespond',
     // Form autofill (docs/form-autofill.md): the portal pushes the person's profiles.
     'browser-autofill-set-profiles': 'autofillSetProfiles',
     'browser-autofill-fill': 'autofillFill',
+    // Cartes bancaires du Coffre (docs/form-autofill.md, « Payment cards »).
+    'browser-cards-set': 'cardsSetCards',
+    'browser-cards-fill': 'cardsFill',
     // Onglet piloté par un agent en arrière-plan (docs/agent-tabs.md).
     'browser-tab-set-agent-control': 'setAgentControl',
     // Onglet épinglé : gardé éveillé par l'économiseur de mémoire (docs/many-tabs-perf.md).
@@ -4295,6 +4308,23 @@ function registerWindowIPC() {
     if (!portalWindowEntry(BrowserWindow.fromWebContents(event.sender))) return { ok: false, error: 'forbidden' };
     return vaultAuth.reset();
   });
+  // Clé du Coffre scellée par le trousseau de l'OS (docs/passkeys-provider.md). Fenêtres du portail seulement.
+  const vaultKeys = createVaultKeys({
+    safeStorage,
+    verifyUser: (payload) => vaultAuth.verifyUser(payload),
+    storePath: path.join(app.getPath('userData'), 'vault-keys.json'),
+  });
+  for (const [channel, method] of Object.entries({
+    'lasco-vault-keys-available': 'available',
+    'lasco-vault-keys-seal': 'seal',
+    'lasco-vault-keys-unseal': 'unseal',
+    'lasco-vault-keys-forget': 'forget',
+  })) {
+    ipcMain.handle(channel, (event, payload) => {
+      if (!portalWindowEntry(BrowserWindow.fromWebContents(event.sender))) return { ok: false, error: 'forbidden' };
+      return vaultKeys[method](payload || {});
+    });
+  }
 
   // Défilement horizontal des onglets web (preload du geste). L'expéditeur est la vue :
   // seul le gestionnaire qui possède l'onglet navigue, et seulement si l'historique le permet.
@@ -4308,13 +4338,27 @@ function registerWindowIPC() {
   });
   // Messages of the password runtime of the web pages (password-preload.js). The sender is a
   // web view: it is routed to the tab manager that owns it, never to a portal handler.
-  for (const channel of [...PASSWORD_PAGE_CHANNELS, ...FORM_AUTOFILL_PAGE_CHANNELS]) {
+  for (const channel of [...PASSWORD_PAGE_CHANNELS, ...FORM_AUTOFILL_PAGE_CHANNELS, ...CARD_PAGE_CHANNELS]) {
     ipcMain.on(channel, (event, payload) => {
       for (const entry of portalWindows.values()) {
         if (entry.tabManager && entry.tabManager.handlePasswordMessage(event, channel, payload)) return;
       }
     });
   }
+  // Passkeys des pages web (password-preload.js) : la demande va au gestionnaire qui possède l'onglet. Jamais une
+  // fenêtre privée (pas de preload) ; sans gestionnaire, la page garde le WebAuthn de Chromium.
+  ipcMain.handle('lasco-pk:request', (event, payload) => {
+    for (const entry of portalWindows.values()) {
+      const answer = entry.tabManager && entry.tabManager.handlePasskeyRequest(event, payload);
+      if (answer) return answer;
+    }
+    return JSON.stringify({ ok: false, error: 'fallback' });
+  });
+  ipcMain.on('lasco-pk:abort', (event, payload) => {
+    for (const entry of portalWindows.values()) {
+      if (entry.tabManager && entry.tabManager.handlePasskeyAbort(event, payload)) return;
+    }
+  });
   // Autofill popover (Desktop's own `file:` view): routed to the tab manager that drew it.
   ipcMain.on('lasco-pw-popover', (event, payload) => {
     for (const entry of portalWindows.values()) {

@@ -257,11 +257,49 @@ function createPasswordController({
   function onFillResult(tabId, payload) {
     const requestId = payload && payload.requestId;
     const pending = typeof requestId === 'string' ? pendingFills.get(requestId) : null;
-    if (!pending || pending.tabId !== tabId) return;
+    if (!pending || pending.tabId !== tabId || pending.otp) return;
     clearTimeout(pending.timer);
     pendingFills.delete(requestId);
     const filled = { username: payload.username === true, password: payload.password === true, submitted: payload.submitted === true };
     pending.resolve(filled.username || filled.password ? { ok: true, ...filled } : { ok: false, error: 'no-login-form', ...filled });
+  }
+
+  /**
+   * Portal: type a one-time code (TOTP computed by the portal for the credential it just filled) into the page's
+   * code field, only on the host the tab shows right now. Never into a field the page script cannot identify as a
+   * code field (`no-code-field`).
+   */
+  function fillOneTimeCode({ tabId, host, code, submit } = {}) {
+    const currentHost = passwordHostOf(getTabUrl(tabId));
+    if (!currentHost) return Promise.resolve({ ok: false, error: 'unsupported-page' });
+    if (typeof host !== 'string' || host.toLowerCase().replace(/^www\./, '') !== currentHost) {
+      return Promise.resolve({ ok: false, error: 'host-mismatch' });
+    }
+    if (typeof code !== 'string' || !/^\d{4,10}$/.test(code)) return Promise.resolve({ ok: false, error: 'invalid-code' });
+    const requestId = crypto.randomUUID();
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        pendingFills.delete(requestId);
+        resolve({ ok: false, error: 'no-response' });
+      }, FILL_RESULT_TIMEOUT_MS);
+      pendingFills.set(requestId, { tabId, resolve, timer, otp: true });
+      const sent = sendToTab(tabId, 'lasco-pw:fill-otp', { requestId, code, submit: submit === true });
+      if (!sent) {
+        clearTimeout(timer);
+        pendingFills.delete(requestId);
+        resolve({ ok: false, error: 'unknown-tab' });
+      }
+    });
+  }
+
+  function onFillOtpResult(tabId, payload) {
+    const requestId = payload && payload.requestId;
+    const pending = typeof requestId === 'string' ? pendingFills.get(requestId) : null;
+    if (!pending || pending.tabId !== tabId || !pending.otp) return;
+    clearTimeout(pending.timer);
+    pendingFills.delete(requestId);
+    const submitted = payload.submitted === true;
+    pending.resolve(payload.code === true ? { ok: true, submitted } : { ok: false, error: 'no-code-field', submitted: false });
   }
 
   /** Tab closed or navigated to another site. */
@@ -288,6 +326,7 @@ function createPasswordController({
     dismissCapture,
     setSuggestions,
     fill,
+    fillOneTimeCode,
     forgetTab,
     onNavigate,
     /** The tab view moved, was hidden or covered: the popover would float over the wrong place. */
@@ -300,6 +339,7 @@ function createPasswordController({
       else if (channel === 'lasco-pw:field-leave') onFieldLeave(tabId, payload);
       else if (channel === 'lasco-pw:key') onKey(tabId, payload);
       else if (channel === 'lasco-pw:fill-result') onFillResult(tabId, payload);
+      else if (channel === 'lasco-pw:fill-otp-result') onFillOtpResult(tabId, payload);
     },
   };
 }
@@ -311,6 +351,7 @@ const PASSWORD_PAGE_CHANNELS = [
   'lasco-pw:field-leave',
   'lasco-pw:key',
   'lasco-pw:fill-result',
+  'lasco-pw:fill-otp-result',
 ];
 
 module.exports = { createPasswordController, passwordHostOf, PASSWORD_PAGE_CHANNELS };

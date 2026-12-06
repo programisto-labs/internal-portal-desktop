@@ -186,7 +186,7 @@ function pageAgentRuntime(command) {
     if (!el) return { ok: false, error: 'stale-ref' };
     // Mot de passe, carte, code : jamais rempli par un agent (browser_login passe par le Coffre).
     const autocomplete = String(el.getAttribute('autocomplete') || '').toLowerCase();
-    if (el.type === 'password' || /(^|\s)(current-password|new-password|one-time-code|cc-[a-z-]+)(\s|$)/.test(autocomplete)) {
+    if (el.type === 'password' || el.getAttribute('data-lasco-autofill') === 'card' || /(^|\s)(current-password|new-password|one-time-code|cc-[a-z-]+)(\s|$)/.test(autocomplete)) {
       return { ok: false, error: 'sensitive-field' };
     }
     el.focus();

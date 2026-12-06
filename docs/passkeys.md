@@ -12,6 +12,8 @@ connexion de **Lasco**, avec la feuille native d'Apple, comme Safari. Electron 4
   passkeys d'un domaine qu'aux apps listées dans son fichier `apple-app-site-association`. Un
   navigateur comme Chrome utilise une autre API (`ASAuthorizationWebBrowserPublicKeyCredentialManager`,
   entitlement « web browser public key credential » accordé par Apple), qu'Electron n'implémente pas.
+  Les passkeys des sites tiers passent donc par le Coffre de Lasco : voir
+  [passkeys-provider.md](./passkeys-provider.md).
 - Les passkeys de la plateforme ne servent pas les requêtes d'une iframe d'une autre origine.
 - `prf` et `largeBlob` ne sont pas pris en charge par ce moyen.
 

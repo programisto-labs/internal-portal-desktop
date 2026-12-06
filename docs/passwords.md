@@ -33,6 +33,12 @@ Only a portal window can call it (same `tabManagerFor` check as the other browse
 - `fill({ tabId, host, username, password, submit? })` → `{ ok, error?, username, password, submitted }`.
   Refused unless `host` is the host the tab shows **now** (`host-mismatch`), over https or a local
   development host (`unsupported-page`). `no-login-form` when no field was found.
+- `fillOneTimeCode({ tabId, host, code, submit? })` → `{ ok, error?, submitted }` — a one-time code (TOTP of
+  a Vault credential, computed by the portal) into the page's code field: `autocomplete="one-time-code"`,
+  else a field hinted as a code (name, id, label: `otp`, `code`, `2fa`, `totp`, `verification`…), else
+  4 to 8 single-character boxes in a row (one digit each). `code` is 4 to 10 digits (`invalid-code`).
+  Same host rule as `fill`. `no-code-field` when nothing matched. `submit` only after an explicit choice
+  of the person; never from an agent.
 
 ## Page runtime
 
@@ -81,3 +87,9 @@ computer is the account owner, like Chrome's password manager (`src/vault-auth.j
 - Portal windows only. This gates what the computer shows; the server still checks ownership and logs
   each view (`vault.view`).
 - Tests: `scripts/test-vault-auth.js`.
+
+## Vault key sealed by the OS (`lascoDesktop.vaultKeys`)
+
+The portal keeps its end-to-end Vault key on the device. `vaultKeys` lets it seal that key with the OS
+keystore and unseal it only after `vault.verifyUser` (`src/vault-keys.js`). Details and limits:
+[passkeys-provider.md](./passkeys-provider.md#clé-du-coffre-scellée-par-los-lascodesktopvaultkeys).
