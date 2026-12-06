@@ -194,13 +194,14 @@ const {
   launchedHidden,
 } = require('./login-item');
 
-/**
- * Linux / Wayland: global shortcuts go through the desktop portal (org.freedesktop.portal.GlobalShortcuts);
- * without it `globalShortcut` only works under X11. Must be set before the app is ready.
- */
-if (process.platform === 'linux') {
-  app.commandLine.appendSwitch('enable-features', 'GlobalShortcutsPortal');
-}
+// Chromium draws the video PiP window and controls the video audio directly.
+const chromiumFeatures = new Set(
+  app.commandLine.getSwitchValue('enable-features').split(',').filter(Boolean),
+);
+chromiumFeatures.add('PictureInPictureMuteControl');
+// On Linux, global shortcuts need the desktop portal to work under Wayland.
+if (process.platform === 'linux') chromiumFeatures.add('GlobalShortcutsPortal');
+app.commandLine.appendSwitch('enable-features', [...chromiumFeatures].join(','));
 
 // Set app name as early as possible so macOS menu bar shows "Lasco" instead of "Electron" in dev
 app.setName('Lasco');

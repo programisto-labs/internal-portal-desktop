@@ -29,6 +29,8 @@ s'incruste pas tout seul ; Teams et Zoom web non plus. Lasco fait l'incrustation
 - Lasco appelle `requestPictureInPicture()` sur la vidéo visée (sous le clic droit, sinon la plus grande qui
   lit), avec un geste utilisateur simulé : la page n'a rien à prévoir. Une vidéo `disablePictureInPicture`
   est ignorée.
+- Le bouton haut-parleur de la fenêtre vidéo coupe ou rétablit le son de cette vidéo. Lasco active
+  la commande native de Chromium (`PictureInPictureMuteControl`) au démarrage.
 
 ## Appel : fenêtre flottante de Lasco
 
