@@ -86,6 +86,7 @@ const {
   ensureHistoryGesturePreload,
 } = require('./history-gesture');
 const { capturePageImage } = require('./page-capture');
+const { dominantToolbarColor } = require('./toolbar-color');
 const {
   THUMBNAIL_WIDTH,
   THUMBNAIL_JPEG_QUALITY,
@@ -3177,6 +3178,32 @@ function createBrowserTabManager({
     return Boolean(viewsVisible && activeTabId === tabId && tabs.has(tabId));
   }
 
+  let toolbarCapturePending = false;
+  async function getToolbarColor({ tabId }) {
+    const entry = liveEntry(tabId);
+    const win = getMainWindow();
+    if (!entry || !isShownTab(tabId) || overlayActive || entry.htmlFullscreen ||
+      !win || win.isDestroyed() || !win.isVisible() || win.isMinimized() || toolbarCapturePending) return undefined;
+    const wc = entry.view.webContents;
+    const url = wc.getURL();
+    if (entry.errorPage || !sanitizeBrowserUrl(url)) return null;
+    const { width, height } = entry.view.getBounds();
+    if (width <= 24 || height < 8 || wc.isLoadingMainFrame()) return undefined;
+
+    toolbarCapturePending = true;
+    try {
+      // Capture only a thin strip, inset from the scrollbar and rounded window corners.
+      const strip = await wc.capturePage({ x: 12, y: 2, width: width - 24, height: 6 }, { stayHidden: true });
+      if (liveEntry(tabId) !== entry || !isShownTab(tabId) || overlayActive ||
+        wc.isLoadingMainFrame() || wc.getURL() !== url || entry.errorPage) return undefined;
+      return dominantToolbarColor(strip);
+    } catch (_) {
+      return undefined;
+    } finally {
+      toolbarCapturePending = false;
+    }
+  }
+
   async function refreshThumbnail(tabId) {
     const entry = liveEntry(tabId);
     if (!entry || !isShownTab(tabId)) return null;
@@ -3900,6 +3927,7 @@ function createBrowserTabManager({
     stop,
     setBounds,
     getState,
+    getToolbarColor,
     zoom,
     findInPage,
     stopFindInPage,
