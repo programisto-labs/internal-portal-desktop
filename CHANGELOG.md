@@ -18,6 +18,13 @@
 * **fenêtre:** feux macOS centrés sur la barre d'onglets de 40 px ([98f46db](https://github.com/programisto-labs/internal-portal-desktop/commit/98f46db12a68b1c1a8a9baddc5c7513b0fc33a8b))
 * **fenêtre:** feux macOS centrés sur la barre d'onglets de 40 px ([3005145](https://github.com/programisto-labs/internal-portal-desktop/commit/3005145f5413c414bf6f3008e91fb2e954121432))
 
+## [2.22.1](https://github.com/programisto-labs/internal-portal-desktop/compare/v2.22.0...v2.22.1) (2026-12-06)
+
+
+### Corrections
+
+* **front:** embarquer le front d'internal-portal main cfecf444
+
 ## [2.22.0](https://github.com/programisto-labs/internal-portal-desktop/compare/v2.21.5...v2.22.0) (2026-12-06)
 
 
