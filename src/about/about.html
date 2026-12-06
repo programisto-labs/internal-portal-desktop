@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src file: data:; script-src 'none'">
+<title>À propos de Lasco</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --backdrop: rgba(0, 0, 0, 0.32);
+    --panel: #ffffff;
+    --fg: #111113;
+    --muted: rgba(0, 0, 0, 0.56);
+    --faint: rgba(0, 0, 0, 0.42);
+    --hover: rgba(0, 0, 0, 0.05);
+    --btn-edge: rgba(0, 0, 0, 0.14);
+    --btn-hover: rgba(0, 0, 0, 0.05);
+    --accent: #2563eb;
+    --ok: #15803d;
+    --shadow: 0 24px 80px rgba(0, 0, 0, 0.22), 0 0 0 1px rgba(0, 0, 0, 0.06);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --backdrop: rgba(0, 0, 0, 0.55);
+      --panel: #1c1c1e;
+      --fg: #f2f2f3;
+      --muted: rgba(255, 255, 255, 0.62);
+      --faint: rgba(255, 255, 255, 0.44);
+      --hover: rgba(255, 255, 255, 0.06);
+      --btn-edge: rgba(255, 255, 255, 0.16);
+      --btn-hover: rgba(255, 255, 255, 0.06);
+      --accent: #3b82f6;
+      --ok: #4ade80;
+      --shadow: 0 24px 80px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(255, 255, 255, 0.08);
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: transparent; }
+  body {
+    font: 13px/1.45 -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+    color: var(--fg);
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  .backdrop {
+    position: fixed; inset: 0; background: var(--backdrop);
+    display: flex; align-items: center; justify-content: center; padding: 24px;
+    opacity: 0; transition: opacity 140ms ease;
+  }
+  body.shown .backdrop { opacity: 1; }
+  body.standalone .backdrop { background: var(--panel); padding: 0; }
+  .modal {
+    position: relative; width: min(420px, 100%);
+    padding: 44px 32px 24px; border-radius: 20px;
+    background: var(--panel); box-shadow: var(--shadow);
+    display: flex; flex-direction: column; align-items: center; text-align: center;
+    transform: scale(0.97); transition: transform 160ms ease;
+  }
+  body.shown .modal { transform: none; }
+  body.standalone .modal { width: 100%; height: 100%; border-radius: 0; box-shadow: none; justify-content: center; }
+  .close {
+    all: unset; position: absolute; top: 14px; right: 14px; width: 28px; height: 28px; border-radius: 8px;
+    display: flex; align-items: center; justify-content: center; color: var(--muted);
+  }
+  .close:hover { background: var(--hover); color: var(--fg); }
+  .close:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .close svg { width: 15px; height: 15px; stroke: currentColor; stroke-width: 2; stroke-linecap: round; fill: none; }
+  body.standalone .close { display: none; }
+  /* build/icon.png garde la marge transparente du Dock : la tuile visible fait ~80 % de l'image. */
+  .icon {
+    width: 120px; height: 120px; margin: -12px 0;
+    display: block; -webkit-user-drag: none; filter: drop-shadow(0 8px 18px rgba(0, 0, 0, 0.18));
+  }
+  h1 { margin: 20px 0 0; font-size: 26px; line-height: 1.15; font-weight: 700; letter-spacing: -0.01em; }
+  .meta { margin-top: 12px; color: var(--muted); font-size: 14px; line-height: 1.55; }
+  .meta div { -webkit-user-select: text; user-select: text; }
+  .copyright { margin-top: 18px; color: var(--muted); font-size: 12.5px; }
+  .copy {
+    all: unset; margin-top: 22px; padding: 9px 20px; border-radius: 999px;
+    border: 1px solid var(--btn-edge); font-size: 14px; font-weight: 500;
+    display: inline-flex; align-items: center; gap: 8px; cursor: default;
+    transition: background 120ms ease, color 120ms ease;
+  }
+  .copy:hover { background: var(--btn-hover); }
+  .copy:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .copy svg { width: 15px; height: 15px; stroke: currentColor; stroke-width: 2; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+  .copy .done { display: none; }
+  .copy.copied { color: var(--ok); }
+  .copy.copied .idle { display: none; }
+  .copy.copied .done { display: inline; }
+  footer { margin-top: 26px; display: flex; gap: 18px; justify-content: center; flex-wrap: wrap; }
+  footer button {
+    all: unset; color: var(--faint); font-size: 12.5px; border-radius: 4px; cursor: default;
+  }
+  footer button:hover { color: var(--fg); text-decoration: underline; text-underline-offset: 3px; }
+  footer button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  @media (prefers-reduced-motion: reduce) {
+    .backdrop, .modal { transition: none; }
+  }
+</style>
+</head>
+<body>
+<div class="backdrop" id="backdrop">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="name">
+    <button class="close" id="close" aria-label="Fermer">
+      <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+    <img class="icon" id="icon" alt="" src="../../build/icon.png">
+    <h1 id="name">Lasco</h1>
+    <div class="meta">
+      <div id="version"></div>
+      <div id="built"></div>
+    </div>
+    <div class="copyright" id="copyright"></div>
+    <button class="copy" id="copy">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <rect class="idle" x="9" y="9" width="12" height="12" rx="2"/><path class="idle" d="M5 15V5a2 2 0 0 1 2-2h10"/>
+        <path class="done" d="M5 12.5l4.5 4.5L19 7.5"/>
+      </svg>
+      <span class="idle">Copier les infos de version</span>
+      <span class="done">Copié</span>
+    </button>
+    <footer>
+      <button id="website" type="button">Site de Lasco</button>
+      <button id="updates" type="button">Rechercher des mises à jour</button>
+    </footer>
+  </div>
+</div>
+</body>
+</html>
