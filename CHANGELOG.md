@@ -1,5 +1,23 @@
 # Changelog
 
+## [2.23.0](https://github.com/programisto-labs/internal-portal-desktop/compare/v2.22.0...v2.23.0) (2026-12-06)
+
+
+### Nouveautés
+
+* **browser:** détecter la couleur en haut de la page web ([522bcd7](https://github.com/programisto-labs/internal-portal-desktop/commit/522bcd72f8e1c10b5e64e23c8ef1903a7a4b3d36))
+* **browser:** expose the active page toolbar color ([ee6c991](https://github.com/programisto-labs/internal-portal-desktop/commit/ee6c9915b5e7d2965e8df3ac5529322f487c830d))
+* **cards:** cartes du Coffre dans les onglets web, cadres de paiement compris ([e1cc0f2](https://github.com/programisto-labs/internal-portal-desktop/commit/e1cc0f22bcb53e25e88866fcd6f9f6c63fe179aa))
+* **cards:** cartes du Coffre dans les onglets web, cadres de paiement compris ([554abcf](https://github.com/programisto-labs/internal-portal-desktop/commit/554abcf6bda0cec0ad6728bc04bd5d9b4fbcd74f))
+* **passkeys:** fournisseur de passkeys du Coffre dans les onglets web, code à usage unique, clé du Coffre scellée par l'OS ([d97fd2d](https://github.com/programisto-labs/internal-portal-desktop/commit/d97fd2df940c192672d89957799772d08494029b))
+* **passkeys:** passkeys du Coffre dans les onglets web, code à usage unique, clé du Coffre scellée par l'OS ([22293d8](https://github.com/programisto-labs/internal-portal-desktop/commit/22293d8bd0b8f524dc4954f4a8c32a0a3d5ef486))
+
+
+### Corrections
+
+* **fenêtre:** feux macOS centrés sur la barre d'onglets de 40 px ([98f46db](https://github.com/programisto-labs/internal-portal-desktop/commit/98f46db12a68b1c1a8a9baddc5c7513b0fc33a8b))
+* **fenêtre:** feux macOS centrés sur la barre d'onglets de 40 px ([3005145](https://github.com/programisto-labs/internal-portal-desktop/commit/3005145f5413c414bf6f3008e91fb2e954121432))
+
 ## [2.22.1](https://github.com/programisto-labs/internal-portal-desktop/compare/v2.22.0...v2.22.1) (2026-12-06)
 
 
