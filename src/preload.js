@@ -95,6 +95,7 @@ const browserTabsBridge = {
   stop: (payload) => invokeBrowserTab('browser-tab-stop', payload),
   setBounds: (payload) => invokeBrowserTab('browser-tab-set-bounds', payload),
   getState: (payload) => invokeBrowserTab('browser-tab-get-state', payload),
+  getToolbarColor: (payload) => invokeBrowserTab('browser-tab-toolbar-color', payload),
   zoom: (payload) => invokeBrowserTab('browser-tab-zoom', payload),
   findInPage: (payload) => invokeBrowserTab('browser-tab-find', payload),
   stopFindInPage: (payload) => invokeBrowserTab('browser-tab-stop-find', payload),

@@ -4080,6 +4080,11 @@ function registerWindowIPC() {
     if (!manager) return null;
     return manager.getState(payload || {});
   });
+  ipcMain.handle('browser-tab-toolbar-color', (event, payload) => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    if (!win || win.webContents !== event.sender) return undefined;
+    return tabManagerFor(win)?.getToolbarColor(payload || {});
+  });
 
   ipcMain.handle('browser-tab-show-context-menu', (event, payload) => {
     const win = BrowserWindow.fromWebContents(event.sender);
