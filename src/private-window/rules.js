@@ -67,6 +67,8 @@ const PRIVATE_DENIED_TAB_METHODS = Object.freeze([
   'passkeyRespond',
   'autofillSetProfiles',
   'autofillFill',
+  'cardsSetCards',
+  'cardsFill',
   'agentAction',
   'setAgentControl',
   'historyList',
