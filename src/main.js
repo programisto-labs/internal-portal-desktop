@@ -2313,7 +2313,7 @@ function createWindow({
     /* Native close / minimize / zoom — visible even if the web preload bridge is late or missing */
     ...(isMac && {
       titleBarStyle: 'hidden',
-      trafficLightPosition: { x: 16, y: 16 },
+      trafficLightPosition: { x: 16, y: 13 },
       /* Cursor-like frosted sidebar / title chrome (wallpaper tint + blur). */
       vibrancy: 'sidebar',
       visualEffectState: 'active',
