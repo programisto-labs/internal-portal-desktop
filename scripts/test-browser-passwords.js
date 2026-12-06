@@ -257,3 +257,54 @@ describe('password autofill popover', () => {
     assert.equal(popover.isSender(8), false);
   });
 });
+
+describe('one-time code fill (fillOneTimeCode)', () => {
+  function setup() {
+    const sent = [];
+    const urls = new Map([['t1', 'https://accounts.example.com/2fa']]);
+    const controller = createPasswordController({
+      emit: () => undefined,
+      getTabUrl: (tabId) => urls.get(tabId) || '',
+      sendToTab: (tabId, channel, payload) => {
+        if (!urls.has(tabId)) return false;
+        sent.push({ tabId, channel, payload });
+        return true;
+      },
+      popover: { show: () => undefined, hide: () => undefined, key: () => undefined, isFocused: () => false },
+      setTimer: () => 1,
+      clearTimer: () => undefined,
+    });
+    return { controller, sent };
+  }
+
+  it('refuses another host, a bad code or an unknown tab', async () => {
+    const { controller, sent } = setup();
+    assert.deepEqual(await controller.fillOneTimeCode({ tabId: 't1', host: 'evil.com', code: '123456' }), { ok: false, error: 'host-mismatch' });
+    assert.deepEqual(await controller.fillOneTimeCode({ tabId: 't1', host: 'accounts.example.com', code: '12ab56' }), { ok: false, error: 'invalid-code' });
+    assert.deepEqual(await controller.fillOneTimeCode({ tabId: 'nope', host: 'accounts.example.com', code: '123456' }), { ok: false, error: 'unsupported-page' });
+    assert.equal(sent.length, 0);
+  });
+
+  it('sends the code to the page and resolves with its answer', async () => {
+    const { controller, sent } = setup();
+    const pending = controller.fillOneTimeCode({ tabId: 't1', host: 'accounts.example.com', code: '123456', submit: true });
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].channel, 'lasco-pw:fill-otp');
+    assert.deepEqual({ code: sent[0].payload.code, submit: sent[0].payload.submit }, { code: '123456', submit: true });
+    // Another tab cannot answer for this one.
+    controller.onMessage('t2', 'https://accounts.example.com/2fa', 'lasco-pw:fill-otp-result', { requestId: sent[0].payload.requestId, code: true });
+    controller.onMessage('t1', 'https://accounts.example.com/2fa', 'lasco-pw:fill-otp-result', {
+      requestId: sent[0].payload.requestId,
+      code: true,
+      submitted: true,
+    });
+    assert.deepEqual(await pending, { ok: true, submitted: true });
+  });
+
+  it('reports a page without a code field', async () => {
+    const { controller, sent } = setup();
+    const pending = controller.fillOneTimeCode({ tabId: 't1', host: 'accounts.example.com', code: '0042' });
+    controller.onMessage('t1', 'https://accounts.example.com/2fa', 'lasco-pw:fill-otp-result', { requestId: sent[0].payload.requestId, code: false });
+    assert.deepEqual(await pending, { ok: false, error: 'no-code-field', submitted: false });
+  });
+});

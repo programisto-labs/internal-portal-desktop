@@ -179,9 +179,22 @@ const browserTabsBridge = {
     takeCapture: (payload) => invokeBrowserTab('browser-password-take-capture', payload),
     dismissCapture: (payload) => invokeBrowserTab('browser-password-dismiss-capture', payload),
     fill: (payload) => invokeBrowserTab('browser-password-fill', payload),
+    /** Code à usage unique (TOTP) dans le champ de code de la page, même hôte seulement. */
+    fillOneTimeCode: (payload) => invokeBrowserTab('browser-password-fill-otp', payload),
     onCapture: (callback) => subscribe('browser-tab-password-capture', callback),
     onFillRequest: (callback) => subscribe('browser-tab-password-fill-request', callback),
     onAction: (callback) => subscribe('browser-tab-password-action', callback),
+  },
+  /**
+   * Fournisseur de passkeys des onglets web (docs/passkeys-provider.md) : `onRequest` reçoit les demandes WebAuthn
+   * des pages (origine, rpId et `clientDataJSON` posés par Desktop) ; le portail répond par `respond`.
+   */
+  passkeys: {
+    version: 1,
+    setEnabled: (payload) => invokeBrowserTab('browser-passkey-set-enabled', payload),
+    respond: (payload) => invokeBrowserTab('browser-passkey-respond', payload),
+    onRequest: (callback) => subscribe('browser-tab-passkey-request', callback),
+    onCancel: (callback) => subscribe('browser-tab-passkey-cancel', callback),
   },
   // Form autofill of the web tabs (docs/form-autofill.md): names, addresses, e-mail, phone.
   autofill: {
@@ -507,6 +520,13 @@ const desktopBridge = {
   vault: {
     verifyUser: (payload) => ipcRenderer.invoke('lasco-vault-verify-user', payload),
     resetVerification: () => ipcRenderer.invoke('lasco-vault-verify-reset'),
+  },
+  /** Clé du Coffre scellée par le trousseau de l'OS, descellée après vérification d'identité (docs/passkeys-provider.md). */
+  vaultKeys: {
+    available: () => ipcRenderer.invoke('lasco-vault-keys-available'),
+    seal: (payload) => ipcRenderer.invoke('lasco-vault-keys-seal', payload),
+    unseal: (payload) => ipcRenderer.invoke('lasco-vault-keys-unseal', payload),
+    forget: (payload) => ipcRenderer.invoke('lasco-vault-keys-forget', payload),
   },
   tabWindows: tabWindowsBridge,
   tabModel: tabModelBridge,

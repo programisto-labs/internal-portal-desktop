@@ -67,6 +67,7 @@ const {
   createTabResponsive,
 } = require('./devtools-responsive');
 const { createPasswordController } = require('./passwords');
+const { createPasskeyController } = require('./passkeys');
 const { createPasswordPopover } = require('./password-popover');
 const { createFormAutofillController, FORM_AUTOFILL_OWNER } = require('./form-autofill');
 const { createExternalAppLauncher, createExternalAppPermissionStore } = require('./external-apps');
@@ -544,6 +545,12 @@ function createBrowserTabManager({
     popover: popoverFor('password'),
   });
 
+  /** Fournisseur de passkeys des onglets web (docs/passkeys-provider.md) : le portail confirme et signe. */
+  const passkeys = createPasskeyController({
+    emit: (channel, payload) => emitToRenderer(channel, payload),
+    isAgentControlled: (tabId) => agentControlled.has(tabId),
+  });
+
   /** Form autofill (docs/form-autofill.md): names, addresses, e-mail, phone. Same popover, own owner. */
   const formAutofill = createFormAutofillController({
     emit: (channel, payload) => emitToRenderer(channel, payload),
@@ -890,6 +897,7 @@ function createBrowserTabManager({
     historyGestures.delete(tabId);
     passwords.forgetTab(tabId);
     formAutofill.forgetTab(tabId);
+    passkeys.forgetTab(tabId);
     if (activeTabId === tabId) activeTabId = null;
     if (entry.htmlFullscreen) {
       entry.htmlFullscreen = false;
@@ -1422,6 +1430,8 @@ function createBrowserTabManager({
       }
       passwords.onNavigate(tabId, url);
       formAutofill.onNavigate(tabId, url);
+      // Nouveau document : la cérémonie de l'ancien est finie.
+      passkeys.forgetTab(tabId);
       applySiteZoom(wc, url);
       mediaCapturingWebContents.delete(webContentsId);
       historyStore.recordVisit(url, wc.getTitle());
@@ -1492,6 +1502,7 @@ function createBrowserTabManager({
       // l'onglet et revient à celui qui l'a ouvert, comme Chrome.
       passwords.forgetTab(tabId);
       formAutofill.forgetTab(tabId);
+      passkeys.forgetTab(tabId);
       historyGestures.delete(tabId);
       tabs.delete(tabId);
       if (activeTabId === tabId) activeTabId = null;
@@ -3791,6 +3802,28 @@ function createBrowserTabManager({
     return true;
   }
 
+  /**
+   * Demande WebAuthn d'une page (password-preload.js, `lasco-pk:request`) : acceptée seulement du cadre principal
+   * d'un de nos onglets ; l'origine est celle du cadre. `null` : pas pour ce gestionnaire.
+   */
+  function handlePasskeyRequest(event, payload) {
+    const sender = event && event.sender;
+    const tabId = sender ? tabIdsByWebContents.get(sender.id) : undefined;
+    if (!tabId || !tabs.has(tabId)) return null;
+    const frame = event.senderFrame;
+    if (!frame || frame !== sender.mainFrame) return Promise.resolve(JSON.stringify({ ok: false, error: 'fallback' }));
+    return passkeys.request(tabId, frame.url, payload);
+  }
+
+  /** La page a annulé sa demande (AbortSignal). */
+  function handlePasskeyAbort(event, payload) {
+    const sender = event && event.sender;
+    const tabId = sender ? tabIdsByWebContents.get(sender.id) : undefined;
+    if (!tabId || !tabs.has(tabId)) return false;
+    if (event.senderFrame === sender.mainFrame) passkeys.abort(tabId, payload);
+    return true;
+  }
+
   const api = {
     create,
     setAdoptPopups,
@@ -3840,6 +3873,11 @@ function createBrowserTabManager({
     passwordTakeCapture: (payload) => passwords.takeCapture(payload),
     passwordDismissCapture: (payload) => passwords.dismissCapture(payload),
     passwordFill: (payload) => passwords.fill(payload),
+    passwordFillOneTimeCode: (payload) => passwords.fillOneTimeCode(payload),
+    passkeySetEnabled: (payload) => passkeys.setEnabled(payload),
+    passkeyRespond: (payload) => passkeys.respond(payload),
+    handlePasskeyRequest,
+    handlePasskeyAbort,
     autofillSetProfiles: (payload) => formAutofill.setProfiles(payload),
     autofillFill: (payload) => formAutofill.fill(payload),
     handlePasswordMessage,
