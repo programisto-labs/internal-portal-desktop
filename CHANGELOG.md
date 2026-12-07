@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.23.2](https://github.com/programisto-labs/internal-portal-desktop/compare/v2.23.1...v2.23.2) (2026-12-07)
+
+
+### Corrections
+
+* **deps-dev:** Bump electron from 45.5.0 to 45.6.1 in the electron group ([97b749a](https://github.com/programisto-labs/internal-portal-desktop/commit/97b749a69342c54339b9dccb076aaa3ddcd0bde3))
+* **deps-dev:** Bump electron from 45.5.0 to 45.6.1 in the electron group ([21d4da5](https://github.com/programisto-labs/internal-portal-desktop/commit/21d4da55d31be7868ff7156a3f32f073f23a86b7))
+
 ## [2.23.1](https://github.com/programisto-labs/internal-portal-desktop/compare/v2.23.0...v2.23.1) (2026-12-06)
 
 
