@@ -23,6 +23,7 @@ const { pdfFilename } = require('./browser-tabs/page-pdf');
 const { createExtensionsWiring, THEMES_CHANGE_CHANNEL } = require('./extensions/wiring');
 const { PERMISSION_NAMES, siteOrigin } = require('./browser-tabs/site-permissions');
 const { sanitizeBrowserUrl } = require('./browser-tabs/url');
+const { createOnboardingCheckoutOpener } = require('./onboarding-checkout');
 const { createSettingsStore, extractPortalTarget, buildBrowserOpenRequest, THEME_SOURCES } = require('./link-handling');
 const {
   TAB_SLEEP_DELAY_CHOICES,
@@ -2499,6 +2500,12 @@ function createWindow({
     startAutoRetry();
   });
 
+  const openOnboardingCheckout = createOnboardingCheckoutOpener({
+    BrowserWindow,
+    portalWindow: win,
+    portalUrl: PORTAL_URL,
+    returnToPortal: (target) => loadMainPortalUrl(win, PORTAL_URL.replace(/\/$/, '') + target),
+  });
   win.webContents.on('will-navigate', (event, url) => {
     // VM mode: the shell page never navigates (pages open in web tabs).
     if (VM_MODE) {
@@ -2538,7 +2545,7 @@ function createWindow({
     // login opens in Chrome, callback never returns here, and /exchange hangs/401s).
     if (!shouldNavigateInApp(url)) {
       event.preventDefault();
-      if (!openExternalAsBrowserTab(url, win)) {
+      if (!openOnboardingCheckout(url) && !openExternalAsBrowserTab(url, win)) {
         openUrlInDefaultBrowser(url);
       }
     }
@@ -2593,7 +2600,7 @@ function createWindow({
       }
       return { action: 'deny' };
     }
-    if (!openExternalAsBrowserTab(url, win)) {
+    if (!openOnboardingCheckout(url) && !openExternalAsBrowserTab(url, win)) {
       openUrlInDefaultBrowser(url);
     }
     return { action: 'deny' };

@@ -1,8 +1,10 @@
 'use strict';
 
-const { describe, it } = require('node:test');
+const { describe, it, mock } = require('node:test');
+const { EventEmitter } = require('node:events');
 const assert = require('node:assert/strict');
 const { normalizeSettings, createSettingsStore, extractPortalTarget } = require('../src/link-handling');
+const { createOnboardingCheckoutOpener } = require('../src/onboarding-checkout');
 const { DEFAULT_SHORTCUTS } = require('../src/background-mode');
 const BASE = { keepInBackground: true, backgroundHintShown: false, downloadsDirectory: null, downloadsAskWhere: false, tabSleepMinutes: 30, tabSleepNeverSites: [], tabSleepMaxLive: 10, tabSleepPinned: false, safeBrowsingEnabled: true, httpsFirstEnabled: true, pictureInPictureAuto: true, shortcuts: { ...DEFAULT_SHORTCUTS } };
 
@@ -54,5 +56,53 @@ describe('link handling', () => {
     assert.equal(store.get().openLinksInApp, true);
     assert.equal(store.set({ openLinksInApp: false }).openLinksInApp, false);
     assert.equal(createSettingsStore('/tmp/s.json', fsImpl).get().openLinksInApp, false);
+  });
+});
+
+
+describe('hosted checkout from onboarding', () => {
+  it('opens outside the portal, then returns the checkout result to the original window', () => {
+    const portalUrl = 'app://app.lascoapp.com';
+    const checkoutUrl = 'https://checkout.stripe.com/c/pay/cs_test_fixture';
+    const portalWindow = { webContents: { getURL: mock.fn(() => portalUrl + '/new') } };
+    const returnToPortal = mock.fn();
+    const windows = [];
+    class BrowserWindow {
+      constructor(options) {
+        this.options = options;
+        this.webContents = new EventEmitter();
+        this.webContents.setWindowOpenHandler = mock.fn();
+        this.webContents.session = {
+          setPermissionRequestHandler: mock.fn(),
+          setPermissionCheckHandler: mock.fn(),
+        };
+        windows.push(this);
+      }
+      loadURL = mock.fn(async () => {});
+      focus = mock.fn();
+      close = mock.fn();
+      isDestroyed = () => this.close.mock.callCount() > 0;
+    }
+    const open = createOnboardingCheckoutOpener({ BrowserWindow, portalWindow, portalUrl, returnToPortal });
+
+    assert.equal(open('https://checkout.stripe.com.example/c/pay/test'), false);
+    assert.equal(open(checkoutUrl), true);
+    assert.equal(open(checkoutUrl), true);
+    assert.equal(windows.length, 1);
+    const [payment] = windows;
+    assert.equal(payment.options.parent, portalWindow);
+    assert.equal(payment.options.webPreferences.preload, undefined);
+    assert.equal(payment.loadURL.mock.calls[0].arguments[0], checkoutUrl);
+    assert.equal(payment.focus.mock.callCount(), 1);
+
+    const target = '/new?checkout=success&onboarding=1&workspaceSlug=acme&session_id=cs_test_fixture';
+    const url = 'lasco://open?target=' + encodeURIComponent(target);
+    const preventDefault = mock.fn();
+    payment.webContents.emit('will-redirect', { url, isMainFrame: false, preventDefault });
+    assert.equal(returnToPortal.mock.callCount(), 0);
+    payment.webContents.emit('will-redirect', { url, isMainFrame: true, preventDefault });
+    assert.equal(preventDefault.mock.callCount(), 1);
+    assert.deepEqual(returnToPortal.mock.calls[0].arguments, [target]);
+    assert.equal(payment.close.mock.callCount(), 1);
   });
 });
