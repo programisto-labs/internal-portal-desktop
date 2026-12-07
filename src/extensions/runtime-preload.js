@@ -3,7 +3,7 @@
 /**
  * APIs ajoutées par Lasco aux contextes d'extension (service worker et pages `chrome-extension://`),
  * en plus de celles d'Electron et d'`electron-chrome-extensions` (docs/extensions.md) :
- * `chrome.declarativeNetRequest` et `chrome.identity` (partiel).
+ * `chrome.declarativeNetRequest`, `chrome.identity` (partiel) et `chrome.sidePanel`.
  *
  * Les appels passent par le routeur d'`electron-chrome-extensions` (canal `crx-msg`), qui vérifie
  * l'extension appelante. Ce script est inscrit AVANT celui de la bibliothèque : elle gèle ensuite
@@ -132,6 +132,25 @@ function mainWorldInstall() {
       Object.defineProperty(chrome, 'identity', { value: identity, enumerable: true, configurable: true });
     } catch (_) {
       chrome.identity = identity;
+    }
+  }
+
+  if (permissions.includes('sidePanel') && !chrome.sidePanel) {
+    const sidePanel = {
+      setOptions: invoke('sidePanel.setOptions'),
+      getOptions: invoke('sidePanel.getOptions'),
+      setPanelBehavior: invoke('sidePanel.setPanelBehavior'),
+      getPanelBehavior: invoke('sidePanel.getPanelBehavior'),
+      open: invoke('sidePanel.open'),
+      close: invoke('sidePanel.close'),
+      getLayout: invoke('sidePanel.getLayout'),
+      onOpened: event(),
+      onClosed: event(),
+    };
+    try {
+      Object.defineProperty(chrome, 'sidePanel', { value: sidePanel, enumerable: true, configurable: true });
+    } catch (_) {
+      chrome.sidePanel = sidePanel;
     }
   }
 

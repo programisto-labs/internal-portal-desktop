@@ -16,6 +16,7 @@ const {
   systemPreferences,
 } = require('electron');
 const { sanitizeBrowserUrl } = require('./url');
+const { computeSidePanelLayout } = require('../extensions/side-panel');
 const { ensureSystemMediaAccess } = require('../media-permissions');
 const { isOpenSettingsShortcut } = require('../app-menu');
 const {
@@ -511,6 +512,12 @@ function createBrowserTabManager({
   /** Portal HTML overlay (menu, dialog) is open above the viewport: keep the native view hidden. */
   let overlayActive = false;
   /**
+   * Panneau latéral d'extension (`chrome.sidePanel`, docs/extensions.md) : une vue native à droite
+   * de la zone de contenu, dans la session des onglets web.
+   * @type {{ extensionId: string, url: string, view: import('electron').WebContentsView, isVisible?: (webContentsId: number|null) => boolean } | null}
+   */
+  let extensionSidePanel = null;
+  /**
    * Onglets pilotés par un agent en arrière-plan (docs/agent-tabs.md) : leur page n'est pas ralentie quand elle
    * est cachée, et les actions de l'agent n'y prennent jamais le clavier de la personne.
    */
@@ -639,6 +646,142 @@ function createBrowserTabManager({
     cardAutofill.hidePopover();
   }
 
+  function activeTabWebContentsId() {
+    if (!activeTabId) return null;
+    const entry = tabs.get(activeTabId);
+    if (!entry || entry.view.webContents.isDestroyed()) return null;
+    return entry.view.webContents.id;
+  }
+
+  function shouldShowExtensionSidePanel() {
+    if (!extensionSidePanel || !viewsVisible || overlayActive || !lastBounds) return false;
+    if (typeof extensionSidePanel.isVisible === 'function') {
+      return extensionSidePanel.isVisible(activeTabWebContentsId()) !== false;
+    }
+    return true;
+  }
+
+  /** Zone page (à gauche) et panneau (à droite) d'après `lastBounds`. */
+  function sidePanelLayout() {
+    if (!lastBounds) return { page: null, panel: null };
+    if (!shouldShowExtensionSidePanel()) {
+      return {
+        page: {
+          x: Math.round(lastBounds.x),
+          y: Math.round(lastBounds.y),
+          width: Math.round(lastBounds.width),
+          height: Math.round(lastBounds.height),
+        },
+        panel: null,
+      };
+    }
+    return computeSidePanelLayout(lastBounds);
+  }
+
+  function destroyExtensionSidePanelView() {
+    if (!extensionSidePanel) return;
+    const { view } = extensionSidePanel;
+    extensionSidePanel = null;
+    const win = getMainWindow();
+    if (win && !win.isDestroyed()) {
+      try {
+        win.contentView.removeChildView(view);
+      } catch (_) {
+        // déjà détachée
+      }
+    }
+    try {
+      if (view.webContents && !view.webContents.isDestroyed()) view.webContents.close();
+    } catch (_) {
+      // Vue déjà détruite.
+    }
+  }
+
+  function layoutExtensionSidePanel() {
+    if (!extensionSidePanel) return;
+    const { panel } = sidePanelLayout();
+    const win = getMainWindow();
+    if (!panel || !win || win.isDestroyed()) {
+      try {
+        extensionSidePanel.view.setVisible(false);
+      } catch (_) {
+        // Vue détruite.
+      }
+      return;
+    }
+    try {
+      win.contentView.addChildView(extensionSidePanel.view);
+      extensionSidePanel.view.setBounds(panel);
+      extensionSidePanel.view.setVisible(true);
+    } catch (_) {
+      // Fenêtre ou vue partie.
+    }
+  }
+
+  /**
+   * Ouvre, remplace ou ferme le panneau latéral d'une extension.
+   * @param {{ extensionId: string, url: string, isVisible?: (webContentsId: number|null) => boolean } | null} panel
+   */
+  function setExtensionSidePanel(panel) {
+    if (!panel) {
+      destroyExtensionSidePanelView();
+      if (viewsVisible && activeTabId) {
+        const entry = tabs.get(activeTabId);
+        if (entry) applyBounds(entry.view);
+      }
+      return { ok: true };
+    }
+    if (typeof panel.extensionId !== 'string' || !panel.extensionId || typeof panel.url !== 'string' || !panel.url) {
+      return { ok: false, error: 'invalid-panel' };
+    }
+    if (
+      extensionSidePanel &&
+      extensionSidePanel.extensionId === panel.extensionId &&
+      extensionSidePanel.url === panel.url
+    ) {
+      extensionSidePanel.isVisible = panel.isVisible;
+      layoutExtensionSidePanel();
+      if (viewsVisible && activeTabId) {
+        const entry = tabs.get(activeTabId);
+        if (entry) applyBounds(entry.view);
+      }
+      return { ok: true, extensionId: panel.extensionId };
+    }
+    destroyExtensionSidePanelView();
+    const view = new WebContentsView({
+      webPreferences: {
+        session: getBrowserSession(),
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+        webSecurity: true,
+      },
+    });
+    view.setBackgroundColor('#ffffff');
+    view.webContents.setWindowOpenHandler(({ url }) => {
+      openExtensionTab({ url, active: true });
+      return { action: 'deny' };
+    });
+    extensionSidePanel = {
+      extensionId: panel.extensionId,
+      url: panel.url,
+      view,
+      isVisible: panel.isVisible,
+    };
+    void view.webContents.loadURL(panel.url).catch(() => {});
+    layoutExtensionSidePanel();
+    if (viewsVisible && activeTabId) {
+      const entry = tabs.get(activeTabId);
+      if (entry) applyBounds(entry.view);
+    }
+    return { ok: true, extensionId: panel.extensionId };
+  }
+
+  function getExtensionSidePanel() {
+    if (!extensionSidePanel) return null;
+    return { extensionId: extensionSidePanel.extensionId, url: extensionSidePanel.url };
+  }
+
   /** Autofill popover under login fields (docs/passwords.md): Desktop's own view over the tab view. */
   const passwordPopover = createPasswordPopover({
     createView: createPasswordPopoverView,
@@ -646,7 +789,9 @@ function createBrowserTabManager({
       const entry = tabs.get(tabId);
       if (!entry || activeTabId !== tabId || !viewsVisible || overlayActive || !lastBounds) return null;
       if (entry.view.webContents.isDestroyed()) return null;
-      return { view: lastBounds, zoom: entry.view.webContents.getZoomFactor() || 1 };
+      const { page } = sidePanelLayout();
+      if (!page) return null;
+      return { view: page, zoom: entry.view.webContents.getZoomFactor() || 1 };
     },
     isDark: () => nativeTheme.shouldUseDarkColors,
     focusTab: (tabId) => {
@@ -880,25 +1025,22 @@ function createBrowserTabManager({
       if (full) {
         view.setBounds(full);
         view.setVisible(true);
+        layoutExtensionSidePanel();
         return;
       }
     }
     if (!lastBounds) return;
-    const { x, y, width, height } = lastBounds;
-    if (width < 1 || height < 1) {
+    const { page } = sidePanelLayout();
+    if (!page || page.width < 1 || page.height < 1) {
       view.setVisible(false);
+      layoutExtensionSidePanel();
       return;
     }
     // Mode responsive : la vue prend la taille de l'appareil, centrée sur son fond.
     if (fullscreenEntry && fullscreenEntry.responsive && fullscreenEntry.responsive.active()) {
-      fullscreenEntry.responsive.layout(lastBounds);
+      fullscreenEntry.responsive.layout(page);
     } else {
-      view.setBounds({
-        x: Math.round(x),
-        y: Math.round(y),
-        width: Math.round(width),
-        height: Math.round(height),
-      });
+      view.setBounds(page);
     }
     let abortedBlank = false;
     for (const entry of tabs.values()) {
@@ -911,6 +1053,7 @@ function createBrowserTabManager({
     // strictly to the measured content viewport. Aborted first-loads stay hidden
     // so the empty shell reads like a new tab until refresh.
     view.setVisible(Boolean(viewsVisible && activeTabId && !abortedBlank && !overlayActive));
+    layoutExtensionSidePanel();
   }
 
   function detachView(view) {
@@ -1027,6 +1170,7 @@ function createBrowserTabManager({
     sleepTimer = null;
     sleepingTabs.clear();
     pinnedTabs.clear();
+    destroyExtensionSidePanelView();
     for (const tabId of [...tabs.keys()]) {
       destroyTab(tabId);
     }
@@ -2827,6 +2971,7 @@ function createBrowserTabManager({
       entry.view.setVisible(false);
       detachView(entry.view);
     }
+    layoutExtensionSidePanel();
     // Une page du portail prend la place de l'onglet : comme un changement d'onglet.
     if (leaving) void autoPictureInPicture(leaving, 'tab');
     return { ok: true };
@@ -3074,6 +3219,9 @@ function createBrowserTabManager({
     if (viewsVisible && activeTabId) {
       const entry = tabs.get(activeTabId);
       if (entry) applyBounds(entry.view);
+      else layoutExtensionSidePanel();
+    } else {
+      layoutExtensionSidePanel();
     }
     return { ok: true };
   }
@@ -3527,11 +3675,18 @@ function createBrowserTabManager({
   function setOverlay({ active }) {
     overlayActive = Boolean(active);
     if (overlayActive) hideFieldPopovers();
-    if (!viewsVisible || !activeTabId) return { ok: true };
+    if (!viewsVisible || !activeTabId) {
+      layoutExtensionSidePanel();
+      return { ok: true };
+    }
     const entry = tabs.get(activeTabId);
-    if (!entry) return { ok: true };
+    if (!entry) {
+      layoutExtensionSidePanel();
+      return { ok: true };
+    }
     if (overlayActive && !entry.htmlFullscreen) {
       entry.view.setVisible(false);
+      layoutExtensionSidePanel();
     } else {
       applyBounds(entry.view);
     }
@@ -3972,6 +4127,8 @@ function createBrowserTabManager({
     handlePasswordPopoverMessage,
     destroyAll,
     closeIfBlankAfterDownload,
+    setExtensionSidePanel,
+    getExtensionSidePanel,
     has(tabId) {
       return tabs.has(tabId);
     },
