@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.24.0](https://github.com/programisto-labs/internal-portal-desktop/compare/v2.23.2...v2.24.0) (2026-12-07)
+
+
+### Nouveautés
+
+* **extensions:** add chrome.sidePanel host for ChatGPT-style panels ([0164e01](https://github.com/programisto-labs/internal-portal-desktop/commit/0164e01dfeca0753c8ee388a35924f0da87b435d))
+* **extensions:** chrome.sidePanel for ChatGPT-style panels ([955cd47](https://github.com/programisto-labs/internal-portal-desktop/commit/955cd47a462969b4c7fa7323c5228167b19cb002))
+
 ## [2.23.2](https://github.com/programisto-labs/internal-portal-desktop/compare/v2.23.1...v2.23.2) (2026-12-07)
 
 
