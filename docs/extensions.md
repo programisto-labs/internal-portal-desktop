@@ -36,6 +36,7 @@ les fenêtres de l'application, ni le bouton d'action, ni `declarativeNetRequest
 | Téléchargement, vérification, mises à jour | **maison** (`src/extensions/crx.js`, `updater.js`) | Vérification CRX3 complète, preuve du Web Store, mises à jour avec nouvelles autorisations retenues jusqu'à l'accord de la personne, comme Chrome. |
 | `declarativeNetRequest` | **maison** (`src/extensions/dnr/`) | Absent d'Electron, indispensable à uBlock Origin Lite et à tout bloqueur MV3. Appliqué dans la chaîne `webRequest` de la session (`web-request-hub.js`), avec le bloqueur de Lasco. |
 | `chrome.identity` | **maison**, partiel | `launchWebAuthFlow` et `getRedirectURL` (fenêtre de connexion, retour sur `https://<id>.chromiumapp.org/`). `getAuthToken` (compte Google du navigateur) : impossible hors Chrome, erreur explicite. |
+| `chrome.sidePanel` | **maison** (`src/extensions/side-panel.js` + hôte dans `browser-tabs/manager.js`) | Options / comportement, ouverture au clic d'action (`openPanelOnActionClick`) ou via `sidePanel.open` ; panneau droit en `WebContentsView` dans la session des onglets web. `onOpened` / `onClosed` : écouteurs no-op. |
 | Barre d'outils, popups, gestion | **coquille du portail** + pont `lascoDesktop.browserExtensions` | La barre d'outils est dans la coquille (React) : on ne reprend pas `<browser-action-list>` (protocole `crx://` à ouvrir dans `persist:portal`). Desktop envoie l'état (icônes en data URL, badge, titre) ; la popup est une fenêtre native ancrée sous le bouton. |
 
 Le rappel `selectTab` de la bibliothèque n'est relayé au portail que pour une demande d'extension (`chrome.tabs.update({ active: true })`) : quand Lasco annonce lui-même une sélection ou un onglet créé, la bibliothèque rappelle aussi `selectTab`, et relayer cet écho faisait basculer l'onglet actif en boucle (`createSelectionEchoGuard`, `src/extensions/wiring.js`).
@@ -102,6 +103,8 @@ hostPermissions, permissionWarnings, siteAccess, sites, optionsUrl, storeUrl, er
   store absente), archive avec chemin sortant.
 - `scripts/test-extensions-dnr.js` : règles (block, allow, allowAllRequests, redirect,
   upgradeScheme, modifyHeaders), priorités, domaines, types de ressources, `regexFilter`.
+- `scripts/test-extensions-side-panel.js` : options globales / par onglet, comportement au clic,
+  résolution du chemin, layout droit, sémantique d'ouverture / fermeture.
 - `scripts/test-extensions-registry.js` : registre par profil, politique, manifeste effectif.
 - `scripts/smoke-extensions.js` (Electron, réseau) : installe la sélection de référence dans un
   profil temporaire et relève ce qui fonctionne.
@@ -113,7 +116,8 @@ Relevé de `scripts/smoke-extensions.js` (Electron 44.5.1, Chromium 152), 28/11/
 | Extension | Installation (CRX3 vérifié) | Ce qui marche | Limites connues |
 |---|---|---|---|
 | uBlock Origin Lite | oui | service worker, 19 057 règles DNR actives, publicité bloquée / neutralisée, popup d'action, page d'options | `userScripts` et `offscreen` absents d'Electron (filtrage cosmétique avancé) |
-| Grammarly | oui | service worker, script de contenu (`grammarly-desktop-integration` dans la page), bouton | `identity.getAuthToken` absent (connexion par le site de Grammarly) ; `sidePanel` absent |
+| Grammarly | oui | service worker, script de contenu (`grammarly-desktop-integration` dans la page), bouton, side panel | `identity.getAuthToken` absent (connexion par le site de Grammarly) |
+| ChatGPT | oui | service worker, bouton d'action → side panel (`openPanelOnActionClick`) | à vérifier à la main après installation depuis le store |
 | React Developer Tools | oui | service worker, crochet `__REACT_DEVTOOLS_GLOBAL_HOOK__`, bouton | crochet inscrit au démarrage du service worker : une page ouverte juste avant peut le manquer (les suivantes l'ont) ; panneau DevTools à vérifier à la main |
 | Loom | oui | chargée, service worker, bouton | capture d'écran (`desktopCapture`, `tabCapture`) non fournie par Electron : enregistrement probablement impossible |
 | 1Password | oui | chargée, bouton, 1 règle DNR | intégration à l'app 1Password (messagerie native) : 1Password vérifie la signature du navigateur, Lasco n'est pas reconnu ; connexion dans l'extension seule à vérifier |

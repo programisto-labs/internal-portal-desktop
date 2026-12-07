@@ -29,6 +29,7 @@ const { createExtensionRegistry, normalizeOrigin, normalizePolicy, policyBlockRe
 const { checkVersions, downloadStoreExtension, isStoreUpdateUrl, parseStoreReference } = require('./store-client');
 const { createDnrService } = require('./dnr/service');
 const { launchWebAuthFlow } = require('./identity');
+const { createSidePanelState, nextSidePanelToggle } = require('./side-panel');
 const { isChromeWebStoreUrl } = require('./webstore-ipc');
 
 const WEBSTORE_ORIGIN = 'https://chromewebstore.google.com';
@@ -632,9 +633,46 @@ function createExtensionsService({ electron, userDataDir, chromeVersion, isProte
     return out.sort((a, b) => a.name.localeCompare(b.name));
   }
 
-  function activateAction(ctx, { id, webContentsId, anchor } = {}) {
+  function openSidePanelFor(ctx, { extensionId, webContentsId, windowId } = {}) {
+    const resolved = ctx.sidePanel.resolveForTab(extensionId, webContentsId);
+    if (!resolved.enabled || !resolved.path) return { ok: false, error: 'no-side-panel' };
+    const url = ctx.sidePanel.panelUrl(extensionId, resolved.path);
+    if (!url || typeof ctx.hooks.setExtensionSidePanel !== 'function') {
+      return { ok: false, error: 'no-side-panel-host' };
+    }
+    return (
+      ctx.hooks.setExtensionSidePanel(
+        {
+          extensionId,
+          url,
+          isVisible: (tabWebContentsId) => ctx.sidePanel.resolveForTab(extensionId, tabWebContentsId).enabled,
+        },
+        windowId,
+      ) || { ok: true }
+    );
+  }
+
+  function closeSidePanelFor(ctx, { extensionId, windowId } = {}) {
+    if (typeof ctx.hooks.setExtensionSidePanel !== 'function') return { ok: false, error: 'no-side-panel-host' };
+    const current =
+      typeof ctx.hooks.getExtensionSidePanel === 'function' ? ctx.hooks.getExtensionSidePanel(windowId) : null;
+    if (extensionId && current && current.extensionId && current.extensionId !== extensionId) {
+      return { ok: false, error: 'side-panel-not-open' };
+    }
+    return ctx.hooks.setExtensionSidePanel(null, windowId) || { ok: true };
+  }
+
+  function activateAction(ctx, { id, webContentsId, anchor, windowId } = {}) {
     const extension = ctx.session.extensions.getExtension(id);
     if (!extension) return { ok: false, error: 'unknown-extension' };
+    const resolved = ctx.sidePanel.resolveForTab(id, webContentsId);
+    if (resolved.openPanelOnActionClick && resolved.enabled && resolved.path) {
+      const current =
+        typeof ctx.hooks.getExtensionSidePanel === 'function' ? ctx.hooks.getExtensionSidePanel(windowId) : null;
+      const action = nextSidePanelToggle(current && current.extensionId, id);
+      if (action === 'close') return closeSidePanelFor(ctx, { extensionId: id, windowId });
+      return openSidePanelFor(ctx, { extensionId: id, webContentsId, windowId });
+    }
     const rect = anchor && typeof anchor === 'object' ? anchor : { x: 0, y: 0, width: 0, height: 0 };
     try {
       api(ctx).browserAction.activate(
@@ -835,10 +873,11 @@ function createExtensionsService({ electron, userDataDir, chromeVersion, isProte
       const result = hooks.createTab({ url, active: active !== false });
       return result ? { ok: true } : { ok: false, error: 'no-window' };
     };
-    // Préchargement des APIs ajoutées par Lasco (DNR, identity), contextes d'extension seulement.
+    // Préchargement des APIs ajoutées par Lasco (DNR, identity, sidePanel), contextes d'extension seulement.
     // Inscrit AVANT celui de la bibliothèque, qui gèle `chrome` à la fin du sien.
     browserSession.registerPreloadScript({ id: 'lasco-ext-frame', type: 'frame', filePath: path.join(__dirname, 'runtime-preload.js') });
     browserSession.registerPreloadScript({ id: 'lasco-ext-sw', type: 'service-worker', filePath: path.join(__dirname, 'runtime-preload.js') });
+    ctx.sidePanel = createSidePanelState();
     ctx.extensions = new ElectronChromeExtensions({
       session: browserSession,
       createTab: async (details) => {
@@ -910,8 +949,79 @@ function createExtensionsService({ electron, userDataDir, chromeVersion, isProte
           return image.toDataURL();
         }),
       );
+      const sidePanelPermission = { permission: 'sidePanel' };
+      router.handle(
+        'sidePanel.setOptions',
+        own((event, options = {}) => ctx.sidePanel.setOptions(event.extension.id, options || {})),
+        sidePanelPermission,
+      );
+      router.handle(
+        'sidePanel.getOptions',
+        own((event, options = {}) => ctx.sidePanel.getOptions(event.extension.id, options || {})),
+        sidePanelPermission,
+      );
+      router.handle(
+        'sidePanel.setPanelBehavior',
+        own((event, behavior = {}) => ctx.sidePanel.setPanelBehavior(event.extension.id, behavior || {})),
+        sidePanelPermission,
+      );
+      router.handle(
+        'sidePanel.getPanelBehavior',
+        own((event) => ctx.sidePanel.getPanelBehavior(event.extension.id)),
+        sidePanelPermission,
+      );
+      router.handle(
+        'sidePanel.getLayout',
+        own(() => ctx.sidePanel.getLayout()),
+        sidePanelPermission,
+      );
+      router.handle(
+        'sidePanel.open',
+        own((event, options = {}) => {
+          const details = options && typeof options === 'object' ? options : {};
+          if (typeof details.tabId !== 'number' && typeof details.windowId !== 'number') {
+            throw new Error('Either tabId or windowId must be provided.');
+          }
+          const tab =
+            typeof details.tabId === 'number'
+              ? store.getTabById && store.getTabById(details.tabId)
+              : visibleTab(details.windowId);
+          const webContentsId =
+            typeof details.tabId === 'number'
+              ? details.tabId
+              : tab && !tab.isDestroyed()
+                ? tab.id
+                : null;
+          const result = openSidePanelFor(ctx, {
+            extensionId: event.extension.id,
+            webContentsId,
+            windowId: typeof details.windowId === 'number' ? details.windowId : undefined,
+          });
+          if (!result || result.ok === false) {
+            throw new Error((result && result.error) || 'No active side panel');
+          }
+        }),
+        sidePanelPermission,
+      );
+      router.handle(
+        'sidePanel.close',
+        own((event, options = {}) => {
+          const details = options && typeof options === 'object' ? options : {};
+          if (typeof details.tabId !== 'number' && typeof details.windowId !== 'number') {
+            throw new Error('Either tabId or windowId must be provided.');
+          }
+          const result = closeSidePanelFor(ctx, {
+            extensionId: event.extension.id,
+            windowId: typeof details.windowId === 'number' ? details.windowId : undefined,
+          });
+          if (!result || result.ok === false) {
+            throw new Error((result && result.error) || 'No active side panel');
+          }
+        }),
+        sidePanelPermission,
+      );
     } else {
-      console.warn('[extensions] electron-chrome-extensions router not found: DNR and identity unavailable');
+      console.warn('[extensions] electron-chrome-extensions router not found: DNR, identity and sidePanel unavailable');
     }
     // Page du Chrome Web Store : « Ajouter à Lasco » (script de page d'electron-chrome-web-store)
     // et reprise du bouton grisé (webstore-ipc.js), même session.
@@ -922,10 +1032,13 @@ function createExtensionsService({ electron, userDataDir, chromeVersion, isProte
     browserSession.extensions.on('extension-loaded', (_event, extension) => {
       const entry = registryFor(key).get(extension.id);
       ctx.dnr.addExtension(extension, { installedAt: entry ? entry.installedAt : Date.now() });
+      ctx.sidePanel.seedFromManifest(extension.id, extension.manifest);
       emitChange(key);
     });
     browserSession.extensions.on('extension-unloaded', (_event, extension) => {
       ctx.dnr.removeExtension(extension.id);
+      ctx.sidePanel.removeExtension(extension.id);
+      if (typeof hooks.clearExtensionSidePanel === 'function') hooks.clearExtensionSidePanel(extension.id);
       emitChange(key);
     });
     // Mises à jour de l'état des boutons (badge, icône, titre) : observateur du module d'action.

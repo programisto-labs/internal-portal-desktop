@@ -148,6 +148,28 @@ function createExtensionsWiring({ electron, userDataDir, chromeVersion, portalWi
     return entry ? entry.tabManager.browserSession() : null;
   }
 
+  function setExtensionSidePanel(panel, windowId) {
+    const entry = targetEntry(windowId);
+    if (!entry || !entry.tabManager || typeof entry.tabManager.setExtensionSidePanel !== 'function') {
+      return { ok: false, error: 'no-window' };
+    }
+    return entry.tabManager.setExtensionSidePanel(panel);
+  }
+
+  function getExtensionSidePanel(windowId) {
+    const entry = targetEntry(windowId);
+    if (!entry || !entry.tabManager || typeof entry.tabManager.getExtensionSidePanel !== 'function') return null;
+    return entry.tabManager.getExtensionSidePanel();
+  }
+
+  function clearExtensionSidePanel(extensionId) {
+    for (const entry of managers()) {
+      if (!entry.tabManager || typeof entry.tabManager.getExtensionSidePanel !== 'function') continue;
+      const current = entry.tabManager.getExtensionSidePanel();
+      if (current && current.extensionId === extensionId) entry.tabManager.setExtensionSidePanel(null);
+    }
+  }
+
   const sessionHooks = {
     createTab: openTab,
     // `chrome.tabs.update({ active: true })` d'une extension ; jamais l'écho d'une sélection de Lasco.
@@ -173,6 +195,9 @@ function createExtensionsWiring({ electron, userDataDir, chromeVersion, portalWi
         return null;
       }
     },
+    setExtensionSidePanel,
+    getExtensionSidePanel,
+    clearExtensionSidePanel,
   };
 
   /** Rappels du gestionnaire d'onglets d'une fenêtre du portail. */
@@ -277,8 +302,13 @@ function createExtensionsWiring({ electron, userDataDir, chromeVersion, portalWi
       ok: true,
       actions: await service.getActions(ctx, { webContentsId: webContentsIdOf(manager, tabId) }),
     }));
-    handle('browser-extensions-activate-action', ({ ctx, manager }, { id, tabId, anchor }) =>
-      service.activateAction(ctx, { id, webContentsId: webContentsIdOf(manager, tabId), anchor }),
+    handle('browser-extensions-activate-action', ({ ctx, manager, win }, { id, tabId, anchor }) =>
+      service.activateAction(ctx, {
+        id,
+        webContentsId: webContentsIdOf(manager, tabId),
+        anchor,
+        windowId: win && win.id,
+      }),
     );
     handle('browser-extensions-install', ({ ctx, win }, { idOrUrl }) => service.installFromStore(ctx, idOrUrl, { win }));
     handle('browser-extensions-install-unpacked', ({ ctx, win }) => service.installUnpacked(ctx, { win }));
