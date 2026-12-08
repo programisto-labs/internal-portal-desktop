@@ -38,8 +38,8 @@ function tail(text, max = MAX_MESSAGE_OUTPUT) {
  * cannot start (ENOENT) or the timeout fires.
  */
 function createGitRunner({ getEnv, execFileImpl = execFile, spawnImpl = spawn }) {
-  async function run(root, args, { timeoutMs = DEFAULT_TIMEOUT_MS, encoding = 'utf8', optionalLocks = false, input } = {}) {
-    const env = gitEnv(await getEnv());
+  async function run(root, args, { timeoutMs = DEFAULT_TIMEOUT_MS, encoding = 'utf8', optionalLocks = false, input, env: extraEnv } = {}) {
+    const env = { ...gitEnv(await getEnv()), ...(extraEnv || {}) };
     if (!optionalLocks) env.GIT_OPTIONAL_LOCKS = '0';
     const fullArgs = ['-c', 'core.quotepath=off', '-c', 'color.ui=false', '-C', root, ...args];
     if (input !== undefined) {
