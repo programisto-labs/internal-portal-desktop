@@ -4283,6 +4283,17 @@ function registerWindowIPC() {
     openSettings(APP_SETTINGS_SECTIONS.has(section) ? section : 'general');
     return { ok: true };
   });
+  // Écran de bienvenue du portail (premier lancement) : état et choix du navigateur par défaut.
+  // Même règle que Réglages > Général > Navigateur : macOS seulement, app installée.
+  ipcMain.handle('default-browser-get', (event) => {
+    if (!downloadsSender(event)) return { available: false, isDefault: false };
+    return defaultBrowserSnapshot(app);
+  });
+  ipcMain.handle('default-browser-set', (event) => {
+    if (!downloadsSender(event)) return { ok: false, error: 'forbidden' };
+    if (!setAsDefaultBrowser(app)) return { ok: false, error: 'unavailable' };
+    return { ok: true, ...defaultBrowserSnapshot(app) };
+  });
   ipcMain.handle('private-window-open', (event) => {
     const win = BrowserWindow.fromWebContents(event.sender);
     // Cadre principal d'une fenêtre du portail, à l'origine du portail (même règle que les téléchargements).
