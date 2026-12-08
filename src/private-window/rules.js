@@ -69,6 +69,7 @@ const PRIVATE_DENIED_TAB_METHODS = Object.freeze([
   'autofillFill',
   'cardsSetCards',
   'cardsFill',
+  'demonstrationSetRecording',
   'agentAction',
   'setAgentControl',
   'historyList',

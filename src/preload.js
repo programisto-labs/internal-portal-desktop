@@ -216,6 +216,15 @@ const browserTabsBridge = {
     onFillRequest: (callback) => subscribe('browser-tab-card-fill-request', callback),
     onAction: (callback) => subscribe('browser-tab-card-action', callback),
   },
+  /**
+   * Mode apprentissage du portail (docs/demonstration.md) : pendant un enregistrement, les gestes de confiance
+   * faits dans les onglets web de la fenêtre (clic, saisie terminée, choix, case, envoi, Entrée). Jamais la
+   * valeur d'un champ sensible ; rien en navigation privée ni pour les pages du portail.
+   */
+  demonstration: {
+    setRecording: (payload) => invokeBrowserTab('browser-demonstration-set-recording', payload),
+    onAction: (callback) => subscribe('browser-tab-demonstration-action', callback),
+  },
   onState: onBrowserTabState,
   onOpenRequest: onBrowserTabOpenRequest,
   /** La page a fermé son onglet (`window.close()`, fenêtre de connexion OAuth) : { tabId }. */

@@ -71,6 +71,7 @@ const { createPasswordController } = require('./passwords');
 const { createPasskeyController } = require('./passkeys');
 const { createPasswordPopover } = require('./password-popover');
 const { createFormAutofillController, FORM_AUTOFILL_OWNER } = require('./form-autofill');
+const { createDemonstrationController } = require('./demonstration');
 const { createCardAutofillController, CARD_AUTOFILL_OWNER, isPaymentFrameHost } = require('./card-autofill');
 const { createExternalAppLauncher, createExternalAppPermissionStore } = require('./external-apps');
 const {
@@ -575,6 +576,22 @@ function createBrowserTabManager({
       return true;
     },
     popover: popoverFor(FORM_AUTOFILL_OWNER),
+  });
+
+  /** Mode apprentissage du portail (docs/demonstration.md) : gestes des onglets web pendant un enregistrement. */
+  const demonstration = createDemonstrationController({
+    emit: (channel, payload) => emitToRenderer(channel, payload),
+    sendToTabs: (channel, payload) => {
+      for (const entry of tabs.values()) {
+        if (!entry.view.webContents.isDestroyed()) entry.view.webContents.send(channel, payload);
+      }
+    },
+    sendToTab: (tabId, channel, payload) => {
+      const entry = tabs.get(tabId);
+      if (entry && !entry.view.webContents.isDestroyed()) entry.view.webContents.send(channel, payload);
+    },
+    isPortalUrl: (url) => typeof isPortalDocument === 'function' && Boolean(isPortalDocument(url)),
+    isAgentControlled: (tabId) => agentControlled.has(tabId),
   });
 
   /**
@@ -1097,6 +1114,7 @@ function createBrowserTabManager({
     formAutofill.forgetTab(tabId);
     cardAutofill.forgetTab(tabId);
     passkeys.forgetTab(tabId);
+    demonstration.forgetTab(tabId);
     if (activeTabId === tabId) activeTabId = null;
     if (entry.htmlFullscreen) {
       entry.htmlFullscreen = false;
@@ -1428,6 +1446,8 @@ function createBrowserTabManager({
     tabIdsByWebContents.set(webContentsId, tabId);
     notifyExtensions('onTabCreated', wc);
     tabWindowGetters.set(webContentsId, getMainWindow);
+    // Mode apprentissage : le runtime de la page repart éteint à chaque document (docs/demonstration.md).
+    wc.on('dom-ready', () => demonstration.onTabReady(tabId));
     // Requêtes bloquées par le bloqueur : comptées par page, état poussé au plus deux fois par seconde.
     adblock.trackTab(webContentsId, () => {
       const entry = tabs.get(tabId);
@@ -4037,6 +4057,7 @@ function createBrowserTabManager({
     const frame = event.senderFrame;
     if (!frame || frame !== sender.mainFrame) return true;
     if (channel.startsWith('lasco-af:')) formAutofill.onMessage(tabId, frame.url, channel, payload);
+    else if (channel === 'lasco-demo:action') demonstration.onMessage(tabId, frame.url, payload);
     else if (channel.startsWith('lasco-cc:')) cardAutofill.onMessage(tabId, frame.url, channel, payload);
     else passwords.onMessage(tabId, frame.url, channel, payload);
     return true;
@@ -4106,7 +4127,8 @@ function createBrowserTabManager({
     historyRemove,
     historyClear,
     setOverlay,
-    agentAction,
+    // Les gestes produits par un agent (CDP) ne sont pas ceux d'une démonstration (docs/demonstration.md).
+    agentAction: (payload) => demonstration.duringAgentAction(payload && payload.tabId, () => agentAction(payload)),
     setAgentControl,
     setPinned,
     passwordSetEnabled: (payload) => passwords.setEnabled(payload),
@@ -4123,6 +4145,7 @@ function createBrowserTabManager({
     autofillFill: (payload) => formAutofill.fill(payload),
     cardsSetCards: (payload) => cardAutofill.setCards(payload),
     cardsFill: (payload) => cardAutofill.fill(payload),
+    demonstrationSetRecording: (payload) => demonstration.setRecording(payload),
     handlePasswordMessage,
     handlePasswordPopoverMessage,
     destroyAll,
