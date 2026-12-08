@@ -86,3 +86,12 @@ Error codes: `not-found`, `full-disk-access`, `read-failed`, `keychain-denied`, 
   with `passwords`.
 - Tests: `scripts/test-browser-import.js` (fixtures in `scripts/fixtures/browser-import/`, SQLite databases
   built at test time).
+
+## Écran de bienvenue du portail
+
+Au premier lancement après la connexion, le portail propose d'importer depuis ces navigateurs (même pont `browserImport`) puis de faire de Lasco le navigateur par défaut, par le pont `lascoDesktop.defaultBrowser` :
+
+- `get()` → `{ available, isDefault }` (macOS et app installée seulement, comme Réglages > Général > Navigateur) ;
+- `set()` → `app.setAsDefaultProtocolClient('http' | 'https')` ; macOS affiche sa propre confirmation, le portail relit `get()` ensuite.
+
+Canaux `default-browser-get` / `default-browser-set`, refusés hors du cadre principal d'une fenêtre du portail (`downloadsSender`).

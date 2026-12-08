@@ -583,6 +583,16 @@ const desktopBridge = {
   ...(exposePortalBridges && !vmMode && {
     appSettings: { open: (section) => ipcRenderer.invoke('app-settings-open', section) },
   }),
+  /**
+   * Navigateur par défaut (écran de bienvenue du portail) : `get()` → `{ available, isDefault }` ;
+   * `set()` demande à macOS (qui affiche sa propre confirmation). Réglages > Général > Navigateur sinon.
+   */
+  ...(exposePortalBridges && !vmMode && {
+    defaultBrowser: {
+      get: () => ipcRenderer.invoke('default-browser-get'),
+      set: () => ipcRenderer.invoke('default-browser-set'),
+    },
+  }),
   /** Navigation privée (docs/private-browsing.md) : menu ☰ du navigateur du portail. */
   ...(exposePortalBridges && !vmMode && {
     privateBrowsing: { openWindow: () => ipcRenderer.invoke('private-window-open') },
