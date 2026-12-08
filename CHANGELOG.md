@@ -1,5 +1,20 @@
 # Changelog
 
+## [2.25.0](https://github.com/programisto-labs/internal-portal-desktop/compare/v2.24.0...v2.25.0) (2026-12-08)
+
+
+### Nouveautés
+
+* **code-workspace:** copier un projet du Cloud sur cet ordinateur et le renvoyer ([32cab5f](https://github.com/programisto-labs/internal-portal-desktop/commit/32cab5ff1bea531e232fa6a118736f702c3425d5))
+* **code-workspace:** travailler en local sur un projet du Cloud ([b08f54f](https://github.com/programisto-labs/internal-portal-desktop/commit/b08f54f0234caa09bdd517c9aed0058167d82790))
+
+
+### Corrections
+
+* **onboarding:** open Stripe Checkout on Lasco Desktop ([49bb636](https://github.com/programisto-labs/internal-portal-desktop/commit/49bb636110ecd741632ca9fc5f142ad1d810741a))
+* **tabs:** teinter la barre d'après le haut de la page, même avec un contenu en carte ([2131f1e](https://github.com/programisto-labs/internal-portal-desktop/commit/2131f1ea7ed084368b175f83abd940192fb4da05))
+* **tabs:** teinter la barre d'après le haut de la page, même avec un contenu en carte ([340de31](https://github.com/programisto-labs/internal-portal-desktop/commit/340de31dfec34cbf3e9a3d25705667617b4d7d3a))
+
 ## [2.24.0](https://github.com/programisto-labs/internal-portal-desktop/compare/v2.23.2...v2.24.0) (2026-12-07)
 
 
