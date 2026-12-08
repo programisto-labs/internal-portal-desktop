@@ -23,6 +23,24 @@ Responses: `{ ok: true, ...result }` or `{ ok: false, error: { code, message } }
 - The stored root is the real path of the repository top level. State: `userData/code-projects.json` (0600), 50 projects per user.
 - `projects.remove` only forgets the project; nothing is deleted on disk.
 
+## Cloud projects on this computer (`src/code-workspace/cloud-sync.js`)
+
+« Travailler en local » in the portal's project list copies a Cloud project here; « Renvoyer dans le Cloud » sends it back.
+The portal moves the bytes (routes `/code-projects/:id/local/*`), Desktop only reads and writes git.
+
+- `projects.importBundle({ userId, cloudProjectId, name, bytes, branch, snapshot })`: `bytes` is a git bundle (Uint8Array,
+  200 MB max) with every branch and tag plus `refs/lasco/sync`, a snapshot commit of the Cloud working copy. Desktop asks
+  for the parent folder (native picker), never overwrites an existing folder, runs `git init`, `bundle verify`, fetches the
+  refs, checks that `refs/lasco/sync` is `snapshot`, puts HEAD on `branch`, writes the snapshot's files and resets the index:
+  uncommitted Cloud work stays uncommitted here. The project is registered with `cloudProjectId` (24 hex), which the page
+  uses to show the Cloud project and its local copy as one row. Cancelled picker: `{ cancelled: true }`. Any failure removes
+  the new folder.
+- `projects.exportBundle({ userId, projectId })`: snapshot of the working copy (uncommitted and untracked files included)
+  made with a temporary `GIT_INDEX_FILE`, so the real index and HEAD never change; `refs/lasco/sync` points to it; returns
+  `{ bundle, branch, snapshot, size }`. After a successful return the page forgets the project (`projects.remove`); the folder
+  stays on disk.
+- Test: `scripts/test-code-cloud-sync.js` (real git, round trip).
+
 ## Files (`src/code-workspace/paths.js`, `files.js`)
 
 - Paths are project-relative (`/` separators). Absolute paths, `..`, NUL and any `.git` segment are refused.

@@ -16,6 +16,8 @@ const { ID_RE } = require('../host-ops/store');
 
 const MAX_PROJECTS_PER_USER = 50;
 const PROJECT_ID_RE = /^p_[a-f0-9]{16}$/;
+/** Project of the portal's registry (`code_projects`) this local copy works on (« Travailler en local »). */
+const CLOUD_PROJECT_ID_RE = /^[a-f0-9]{24}$/;
 
 function normalizeProject(raw) {
   if (!raw || typeof raw !== 'object') return null;
@@ -30,11 +32,19 @@ function normalizeProject(raw) {
     name,
     addedAt: Number(raw.addedAt) || 0,
     lastOpenedAt: Number(raw.lastOpenedAt) || 0,
+    ...(typeof raw.cloudProjectId === 'string' && CLOUD_PROJECT_ID_RE.test(raw.cloudProjectId) ? { cloudProjectId: raw.cloudProjectId } : {}),
   };
 }
 
 function publicProject(p) {
-  return { id: p.id, name: p.name, root: p.root, addedAt: p.addedAt, lastOpenedAt: p.lastOpenedAt };
+  return {
+    id: p.id,
+    name: p.name,
+    root: p.root,
+    addedAt: p.addedAt,
+    lastOpenedAt: p.lastOpenedAt,
+    ...(p.cloudProjectId ? { cloudProjectId: p.cloudProjectId } : {}),
+  };
 }
 
 function createProjectStore(filePath, { fsImpl = fs, platform = process.platform } = {}) {
@@ -88,13 +98,15 @@ function createProjectStore(filePath, { fsImpl = fs, platform = process.platform
     },
 
     /** `root` must already be the real path of the repository top level. */
-    add(userId, root) {
+    add(userId, root, { cloudProjectId } = {}) {
       assertUser(userId);
       if (typeof root !== 'string' || !path.isAbsolute(root)) throw new HostOpsError('invalid_path', 'Dossier invalide.');
       const s = load();
       const existing = s.projects.find((p) => p.userId === userId && normKey(p.root, platform) === normKey(root, platform));
       const now = Date.now();
+      const link = typeof cloudProjectId === 'string' && CLOUD_PROJECT_ID_RE.test(cloudProjectId) ? { cloudProjectId } : {};
       if (existing) {
+        Object.assign(existing, link);
         existing.lastOpenedAt = now;
         save();
         return publicProject(existing);
@@ -109,6 +121,7 @@ function createProjectStore(filePath, { fsImpl = fs, platform = process.platform
         name: path.basename(root) || root,
         addedAt: now,
         lastOpenedAt: now,
+        ...link,
       };
       s.projects.push(project);
       if (!save()) {
@@ -139,4 +152,4 @@ function createProjectStore(filePath, { fsImpl = fs, platform = process.platform
   };
 }
 
-module.exports = { createProjectStore, PROJECT_ID_RE, MAX_PROJECTS_PER_USER };
+module.exports = { createProjectStore, PROJECT_ID_RE, CLOUD_PROJECT_ID_RE, MAX_PROJECTS_PER_USER };

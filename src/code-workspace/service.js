@@ -15,6 +15,7 @@ const { execFile } = require('child_process');
 const { HostOpsError } = require('../host-ops/paths');
 const { maskSecrets } = require('../host-ops/shell');
 const { splitRelative } = require('./paths');
+const { createCloudSync } = require('./cloud-sync');
 const {
   parseStatus,
   parseBranches,
@@ -64,6 +65,8 @@ function createCodeWorkspaceService({
   execFileImpl = execFile,
   platform = process.platform,
 }) {
+  const cloudSync = createCloudSync({ git, fsp, pickFolder });
+
   async function project(payload) {
     return projects.get(payload && payload.userId, payload && payload.projectId);
   }
@@ -162,6 +165,22 @@ function createCodeWorkspaceService({
     async 'projects.remove'({ userId, projectId }) {
       const removed = projects.remove(userId, projectId);
       return { removed };
+    },
+
+    // « Travailler en local » : copie d'un projet du Cloud (bundle git fourni par la page) et retour.
+    async 'projects.importBundle'(payload) {
+      const { userId, cloudProjectId, name, bytes, branch, snapshot } = payload;
+      if (typeof cloudProjectId !== 'string' || !/^[a-f0-9]{24}$/.test(cloudProjectId)) {
+        throw new HostOpsError('invalid_request', 'Projet du Cloud invalide.');
+      }
+      const res = await cloudSync.importBundle({ name, bytes, branch, snapshot });
+      if (res.cancelled) return { cancelled: true };
+      return { project: projects.add(userId, res.root, { cloudProjectId }) };
+    },
+
+    async 'projects.exportBundle'(payload) {
+      const p = await project(payload);
+      return cloudSync.exportBundle(p.root);
     },
 
     async 'projects.open'(payload) {
