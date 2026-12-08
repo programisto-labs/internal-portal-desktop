@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.26.0](https://github.com/programisto-labs/internal-portal-desktop/compare/v2.25.2...v2.26.0) (2026-12-08)
+
+
+### Nouveautés
+
+* **browser-tabs:** relayer les gestes des onglets web en mode apprentissage ([290a45f](https://github.com/programisto-labs/internal-portal-desktop/commit/290a45f574831ad9eb5fe9d64365dc6b0fac7ed6))
+* **browser-tabs:** relayer les gestes des onglets web en mode apprentissage ([3793012](https://github.com/programisto-labs/internal-portal-desktop/commit/3793012a78cd5e210230338b73af1f1c0303c1b0))
+
 ## [2.25.2](https://github.com/programisto-labs/internal-portal-desktop/compare/v2.25.1...v2.25.2) (2026-12-08)
 
 
