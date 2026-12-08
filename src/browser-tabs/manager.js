@@ -3340,8 +3340,8 @@ function createBrowserTabManager({
 
     toolbarCapturePending = true;
     try {
-      // Capture only a thin strip, inset from the scrollbar and rounded window corners.
-      const strip = await wc.capturePage({ x: 12, y: 2, width: width - 24, height: 6 }, { stayHidden: true });
+      // Capture only a thin strip from the top edge, inset from the scrollbar and rounded window corners.
+      const strip = await wc.capturePage({ x: 12, y: 0, width: width - 24, height: 8 }, { stayHidden: true });
       if (liveEntry(tabId) !== entry || !isShownTab(tabId) || overlayActive ||
         wc.isLoadingMainFrame() || wc.getURL() !== url || entry.errorPage) return undefined;
       return dominantToolbarColor(strip);
