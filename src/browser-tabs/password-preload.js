@@ -1169,3 +1169,305 @@ try {
 } catch (_) {
   // Ancien Electron : la page garde le WebAuthn de Chromium.
 }
+
+/* ------------------------------------------------------------------------------------------------
+ * Mode apprentissage du portail (docs/demonstration.md). Pendant un enregistrement demandé par le
+ * portail, les gestes de confiance (`isTrusted`) de la personne remontent au processus principal :
+ * clic sur un élément actionnable, saisie terminée (un seul envoi par champ, jamais par frappe), choix
+ * dans une liste, case cochée, envoi de formulaire, Entrée. Jamais la valeur d'un champ sensible.
+ * Écrit sans dépendre du DOM réel (scripts/test-demonstration.js le joue sur un faux document).
+ * ---------------------------------------------------------------------------------------------- */
+// demonstration:start
+function installDemonstrationRecorder({ doc, send }) {
+  const MAX_TARGET = 120;
+  const MAX_NAME = 100;
+  const MAX_VALUE = 200;
+  const BUTTON_TYPES = ['button', 'submit', 'reset', 'image'];
+  const NO_TEXT_TYPES = ['checkbox', 'radio', 'file', 'hidden', ...BUTTON_TYPES];
+  const ACTIONABLE_ROLES = ['button', 'link', 'tab', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'option', 'switch', 'checkbox', 'radio', 'treeitem'];
+  // Même classification que les agents (agent-cdp.js, isSensitiveField) ; le test vérifie qu'elles s'accordent.
+  const SENSITIVE_AUTOCOMPLETE = [
+    'current-password', 'new-password', 'one-time-code', 'cc-number', 'cc-csc', 'cc-exp', 'cc-exp-month', 'cc-exp-year',
+    'cc-name', 'cc-given-name', 'cc-family-name', 'cc-type',
+  ];
+  const SENSITIVE_NAME = /(passw|mot[\s_-]*de[\s_-]*passe|\bpwd\b|card[\s_-]*num|cardnumber|num[ée]ro[\s_-]*de[\s_-]*carte|\bcvc\b|\bcvv\b|\bcsc\b|security[\s_-]*code|cryptogramme|\biban\b|\bbic\b|\bswift\b|\botp\b|one[\s_-]*time[\s_-]*(code|password)|code[\s_-]*(de[\s_-]*)?v[ée]rification|\bpin\b)/i;
+
+  let active = false;
+  /** Champ → dernière valeur envoyée (une saisie n'est envoyée qu'une fois). */
+  let reported = new WeakMap();
+  /** Champs modifiés par une frappe de confiance depuis le dernier envoi. */
+  let dirty = new WeakSet();
+  /** Zone éditable (contenteditable) → texte au moment où elle a pris le focus. */
+  let editStart = new WeakMap();
+
+  const collapse = (value, max) => {
+    const text = String(value == null ? '' : value).replace(/\s+/g, ' ').trim();
+    return max && text.length > max ? `${text.slice(0, max - 1)}…` : text;
+  };
+  const fold = (value) => String(value || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  const tagOf = (el) => String((el && el.tagName) || '').toLowerCase();
+  const attr = (el, name) => (el && typeof el.getAttribute === 'function' ? el.getAttribute(name) : null);
+  const inputType = (el) => String(attr(el, 'type') || 'text').toLowerCase();
+  const isElement = (el) => Boolean(el && typeof el.getAttribute === 'function' && el.tagName);
+
+  function sensitiveField(attributes) {
+    const tag = String(attributes.__tag || '').toLowerCase();
+    const type = String(attributes.type || '').toLowerCase();
+    if (type === 'password') return true;
+    if (attributes['data-lasco-autofill'] === 'card') return true;
+    if (tag && tag !== 'input' && tag !== 'textarea' && !attributes.contenteditable) return false;
+    if (['checkbox', 'radio', 'submit', 'button', 'reset', 'image', 'hidden', 'file', 'range', 'color'].includes(type)) return false;
+    const autocomplete = String(attributes.autocomplete || '').toLowerCase().split(/\s+/);
+    if (autocomplete.some((token) => SENSITIVE_AUTOCOMPLETE.includes(token))) return true;
+    const haystack = [attributes.name, attributes.id, attributes['aria-label'], attributes.placeholder, attributes['data-testid']]
+      .filter(Boolean)
+      .join(' ');
+    return SENSITIVE_NAME.test(fold(haystack));
+  }
+
+  function attributesOf(el) {
+    const out = { __tag: tagOf(el) };
+    for (const name of ['type', 'autocomplete', 'name', 'id', 'aria-label', 'placeholder', 'data-testid', 'data-lasco-autofill', 'contenteditable']) {
+      const value = attr(el, name);
+      if (value != null) out[name] = String(value).slice(0, 200);
+    }
+    if (el && el.isContentEditable && out.contenteditable == null) out.contenteditable = 'true';
+    return out;
+  }
+
+  function isEditableRoot(el) {
+    return Boolean(el && el.isContentEditable && !(el.parentElement && el.parentElement.isContentEditable));
+  }
+
+  function editableRootOf(el) {
+    let node = el;
+    while (node && node.isContentEditable && node.parentElement && node.parentElement.isContentEditable) node = node.parentElement;
+    return node && node.isContentEditable ? node : null;
+  }
+
+  /** Champ de texte (saisie) : input texte, textarea, zone éditable. */
+  function isTextField(el) {
+    const tag = tagOf(el);
+    if (tag === 'textarea') return true;
+    if (tag === 'input') return !NO_TEXT_TYPES.includes(inputType(el));
+    return Boolean(el && el.isContentEditable);
+  }
+
+  function isFormControl(el) {
+    const tag = tagOf(el);
+    return tag === 'select' || tag === 'textarea' || (tag === 'input' && !BUTTON_TYPES.includes(inputType(el))) || Boolean(el && el.isContentEditable);
+  }
+
+  function roleOf(el) {
+    const explicit = attr(el, 'role');
+    if (explicit) return String(explicit).split(/\s+/)[0];
+    const tag = tagOf(el);
+    if (tag === 'a') return 'link';
+    if (tag === 'button' || tag === 'summary') return 'button';
+    if (tag === 'select') return 'combobox';
+    if (tag === 'textarea') return 'textbox';
+    if (tag === 'form') return 'form';
+    if (tag === 'input') {
+      const type = inputType(el);
+      if (BUTTON_TYPES.includes(type)) return 'button';
+      if (type === 'checkbox' || type === 'radio') return type;
+      if (type === 'search') return 'searchbox';
+      if (type === 'range') return 'slider';
+      return 'textbox';
+    }
+    if (el && el.isContentEditable) return 'textbox';
+    return 'generic';
+  }
+
+  function nameOf(el) {
+    const aria = attr(el, 'aria-label');
+    if (aria && aria.trim()) return collapse(aria, MAX_NAME);
+    const labelledBy = attr(el, 'aria-labelledby');
+    if (labelledBy && doc && typeof doc.getElementById === 'function') {
+      const text = labelledBy
+        .split(/\s+/)
+        .map((id) => {
+          const node = doc.getElementById(id);
+          return node ? node.innerText || node.textContent || '' : '';
+        })
+        .join(' ');
+      if (text.trim()) return collapse(text, MAX_NAME);
+    }
+    const tag = tagOf(el);
+    if (tag === 'form') {
+      return collapse(attr(el, 'name') || attr(el, 'title') || attr(el, 'id') || '', MAX_NAME);
+    }
+    if (tag === 'input' || tag === 'textarea' || tag === 'select') {
+      if (tag === 'input' && BUTTON_TYPES.includes(inputType(el))) {
+        return collapse(el.value || attr(el, 'alt') || attr(el, 'title') || '', MAX_NAME);
+      }
+      const label = el.labels && el.labels[0] ? el.labels[0].innerText || el.labels[0].textContent || '' : '';
+      // Jamais la valeur d'un champ comme nom : seulement son libellé.
+      return collapse(label || attr(el, 'placeholder') || attr(el, 'title') || attr(el, 'name') || '', MAX_NAME);
+    }
+    if (el && el.isContentEditable) return collapse(attr(el, 'placeholder') || attr(el, 'title') || '', MAX_NAME);
+    const text = (el && (el.innerText || el.textContent)) || '';
+    if (text.trim()) return collapse(text, MAX_NAME);
+    return collapse(attr(el, 'title') || attr(el, 'alt') || '', MAX_NAME);
+  }
+
+  function targetOf(el) {
+    const role = roleOf(el);
+    const name = nameOf(el);
+    return collapse(name ? `${role} ${name}` : role, MAX_TARGET);
+  }
+
+  function emit(action, el, value) {
+    if (!active || !isElement(el)) return;
+    const field = attributesOf(el);
+    const sensitive = sensitiveField(field);
+    const payload = { action, target: targetOf(el), field };
+    if (sensitive) payload.sensitive = true;
+    if (!sensitive && attr(el, 'data-lasco-autofill') == null && value != null) {
+      const text = String(value).trim().slice(0, MAX_VALUE);
+      if (text) payload.value = text;
+    }
+    send(payload);
+  }
+
+  function fieldValue(el) {
+    if (tagOf(el) === 'input' || tagOf(el) === 'textarea') return String(el.value == null ? '' : el.value);
+    return String(el.innerText || el.textContent || '');
+  }
+
+  /** Saisie terminée d'un champ : envoyée une fois, avec la valeur finale. */
+  function reportFill(el) {
+    const value = fieldValue(el);
+    if (reported.get(el) === value) return;
+    reported.set(el, value);
+    dirty.delete(el);
+    emit('fill', el, value);
+  }
+
+  function actionableFrom(start) {
+    let node = start;
+    for (let depth = 0; node && depth < 8; depth += 1, node = node.parentElement) {
+      if (!isElement(node)) continue;
+      const tag = tagOf(node);
+      if (tag === 'label') return null; // la case ou le champ lié envoie son propre geste
+      if (isFormControl(node)) return null; // saisie, choix et cases : `change` s'en charge
+      if (tag === 'a' && attr(node, 'href') != null) return node;
+      if (tag === 'button' || tag === 'summary') return node;
+      if (tag === 'input' && BUTTON_TYPES.includes(inputType(node))) return node;
+      const role = attr(node, 'role');
+      if (role && ACTIONABLE_ROLES.includes(String(role).split(/\s+/)[0])) return node;
+      if (attr(node, 'onclick') != null) return node;
+      if (tag === 'body' || tag === 'html') return null;
+    }
+    return null;
+  }
+
+  function onClick(event) {
+    if (!active || !event.isTrusted || (event.button != null && event.button !== 0)) return;
+    const el = actionableFrom(event.target);
+    if (!el || attr(el, 'aria-disabled') === 'true' || el.disabled) return;
+    emit('click', el);
+  }
+
+  function onInput(event) {
+    if (!active || !event.isTrusted) return;
+    const el = event.target;
+    if (isTextField(el) && !el.isContentEditable) dirty.add(el);
+  }
+
+  function onChange(event) {
+    if (!active || !event.isTrusted) return;
+    const el = event.target;
+    const tag = tagOf(el);
+    if (tag === 'select') {
+      const chosen = Array.from(el.options || []).filter((option) => option.selected).map((option) => collapse(option.text || option.label || option.value, 80));
+      emit('select', el, chosen.join(', '));
+      return;
+    }
+    if (tag === 'input' && (inputType(el) === 'checkbox' || inputType(el) === 'radio')) {
+      emit('check', el, el.checked ? 'true' : 'false');
+      return;
+    }
+    if (tag === 'input' && inputType(el) === 'file') {
+      emit('fill', el); // nom du fichier local : jamais envoyé
+      return;
+    }
+    if (tag === 'input' || tag === 'textarea') reportFill(el);
+  }
+
+  function onFocusIn(event) {
+    if (!active || !event.isTrusted) return;
+    const root = editableRootOf(event.target);
+    if (root && !editStart.has(root)) editStart.set(root, fieldValue(root));
+  }
+
+  function flushEditable(root) {
+    if (!root || !editStart.has(root)) return;
+    const value = fieldValue(root);
+    if (value === editStart.get(root)) return;
+    editStart.set(root, value);
+    reportFill(root);
+  }
+
+  function onFocusOut(event) {
+    if (!active || !event.isTrusted) return;
+    const root = editableRootOf(event.target);
+    if (!root || !isEditableRoot(root)) return;
+    flushEditable(root);
+    editStart.delete(root);
+  }
+
+  function onKeyDown(event) {
+    if (!active || !event.isTrusted || event.key !== 'Enter' || event.isComposing) return;
+    const el = event.target;
+    if (event.shiftKey || !isTextField(el) || tagOf(el) === 'textarea') return;
+    // La saisie avant la touche, dans l'ordre (`change` vient après Entrée).
+    if (el.isContentEditable) flushEditable(editableRootOf(el));
+    else if (dirty.has(el)) reportFill(el);
+    const target = el.isContentEditable ? editableRootOf(el) || el : el;
+    emit('key', target, 'Enter');
+  }
+
+  function onSubmit(event) {
+    if (!active || !event.isTrusted) return;
+    const form = event.target;
+    if (tagOf(form) !== 'form') return;
+    let name = nameOf(form);
+    if (!name && event.submitter) name = nameOf(event.submitter);
+    send({ action: 'submit', target: collapse(name ? `form ${name}` : 'form', MAX_TARGET), field: { __tag: 'form' } });
+  }
+
+  if (doc && typeof doc.addEventListener === 'function') {
+    doc.addEventListener('click', onClick, true);
+    doc.addEventListener('input', onInput, true);
+    doc.addEventListener('change', onChange, true);
+    doc.addEventListener('focusin', onFocusIn, true);
+    doc.addEventListener('focusout', onFocusOut, true);
+    doc.addEventListener('keydown', onKeyDown, true);
+    doc.addEventListener('submit', onSubmit, true);
+  }
+
+  return {
+    setActive(value) {
+      active = Boolean(value);
+      reported = new WeakMap();
+      dirty = new WeakSet();
+      editStart = new WeakMap();
+    },
+    isActive: () => active,
+    sensitiveField,
+    targetOf,
+  };
+}
+// demonstration:end
+
+{
+  const recorder = installDemonstrationRecorder({
+    doc: document,
+    send: (payload) => ipcRenderer.send('lasco-demo:action', payload),
+  });
+  ipcRenderer.on('lasco-demo:recording', (_event, state) => {
+    const next = Boolean(state && state.active === true);
+    if (next !== recorder.isActive()) recorder.setActive(next);
+  });
+}

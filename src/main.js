@@ -67,6 +67,7 @@ const {
 const { commandPaletteMessage, commandPaletteShellKind } = require('./browser-tabs/shell-shortcuts');
 const { FORM_AUTOFILL_PAGE_CHANNELS } = require('./browser-tabs/form-autofill');
 const { CARD_PAGE_CHANNELS } = require('./browser-tabs/card-autofill');
+const { DEMONSTRATION_PAGE_CHANNELS } = require('./browser-tabs/demonstration');
 const { createVaultAuth } = require('./vault-auth');
 const { createVaultKeys } = require('./vault-keys');
 const {
@@ -173,6 +174,8 @@ const ipcGate = createIpcGate({
     ...PASSWORD_PAGE_CHANNELS,
     ...FORM_AUTOFILL_PAGE_CHANNELS,
     ...CARD_PAGE_CHANNELS,
+    // Gestes d'une démonstration (docs/demonstration.md) : le gestionnaire vérifie l'onglet, l'adresse et l'enregistrement.
+    ...DEMONSTRATION_PAGE_CHANNELS,
     ...ADBLOCK_PAGE_CHANNELS,
     // Demandes WebAuthn des pages (docs/passkeys-provider.md) : le gestionnaire vérifie l'onglet et l'origine.
     ...PASSKEY_PAGE_CHANNELS,
@@ -4167,6 +4170,8 @@ function registerWindowIPC() {
     // Cartes bancaires du Coffre (docs/form-autofill.md, « Payment cards »).
     'browser-cards-set': 'cardsSetCards',
     'browser-cards-fill': 'cardsFill',
+    // Mode apprentissage du portail (docs/demonstration.md) : gestes des onglets web pendant un enregistrement.
+    'browser-demonstration-set-recording': 'demonstrationSetRecording',
     // Onglet piloté par un agent en arrière-plan (docs/agent-tabs.md).
     'browser-tab-set-agent-control': 'setAgentControl',
     // Onglet épinglé : gardé éveillé par l'économiseur de mémoire (docs/many-tabs-perf.md).
@@ -4362,7 +4367,7 @@ function registerWindowIPC() {
   });
   // Messages of the password runtime of the web pages (password-preload.js). The sender is a
   // web view: it is routed to the tab manager that owns it, never to a portal handler.
-  for (const channel of [...PASSWORD_PAGE_CHANNELS, ...FORM_AUTOFILL_PAGE_CHANNELS, ...CARD_PAGE_CHANNELS]) {
+  for (const channel of [...PASSWORD_PAGE_CHANNELS, ...FORM_AUTOFILL_PAGE_CHANNELS, ...CARD_PAGE_CHANNELS, ...DEMONSTRATION_PAGE_CHANNELS]) {
     ipcMain.on(channel, (event, payload) => {
       for (const entry of portalWindows.values()) {
         if (entry.tabManager && entry.tabManager.handlePasswordMessage(event, channel, payload)) return;
