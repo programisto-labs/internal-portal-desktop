@@ -4071,6 +4071,16 @@ function registerWindowIPC() {
     if (!manager) return { ok: false, error: 'forbidden' };
     return manager.goForward(payload || {});
   });
+  ipcMain.handle('browser-tab-get-history', (event, payload) => {
+    const manager = tabManagerFor(BrowserWindow.fromWebContents(event.sender));
+    if (!manager) return { ok: false, error: 'forbidden' };
+    return manager.getHistory(payload || {});
+  });
+  ipcMain.handle('browser-tab-go-to-offset', (event, payload) => {
+    const manager = tabManagerFor(BrowserWindow.fromWebContents(event.sender));
+    if (!manager) return { ok: false, error: 'forbidden' };
+    return manager.goToOffset(payload || {});
+  });
   ipcMain.handle('browser-tab-reload', (event, payload) => {
     const manager = tabManagerFor(BrowserWindow.fromWebContents(event.sender));
     if (!manager) return { ok: false, error: 'forbidden' };
