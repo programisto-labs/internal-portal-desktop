@@ -3,9 +3,13 @@
 const { extractPortalTarget } = require('./link-handling');
 const { sameOrigin } = require('./url-origin');
 
+// Stripe serves hosted Checkout under a one-letter prefix that varies by
+// account and integration (`/c/pay/cs_…`, `/g/pay/cs_live_…`).
+const HOSTED_CHECKOUT_PATH = /^\/[a-z]\/pay\/cs_/;
+
 function isHostedCheckoutUrl(url) {
   const parsed = URL.parse(url);
-  return parsed?.origin === 'https://checkout.stripe.com' && parsed.pathname.startsWith('/c/pay/');
+  return parsed?.origin === 'https://checkout.stripe.com' && HOSTED_CHECKOUT_PATH.test(parsed.pathname);
 }
 
 function onboardingCheckoutReturn(url) {
