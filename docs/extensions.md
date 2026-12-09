@@ -37,6 +37,7 @@ les fenêtres de l'application, ni le bouton d'action, ni `declarativeNetRequest
 | `declarativeNetRequest` | **maison** (`src/extensions/dnr/`) | Absent d'Electron, indispensable à uBlock Origin Lite et à tout bloqueur MV3. Appliqué dans la chaîne `webRequest` de la session (`web-request-hub.js`), avec le bloqueur de Lasco. |
 | `chrome.identity` | **maison**, partiel | `launchWebAuthFlow` et `getRedirectURL` (fenêtre de connexion, retour sur `https://<id>.chromiumapp.org/`). `getAuthToken` (compte Google du navigateur) : impossible hors Chrome, erreur explicite. |
 | `chrome.sidePanel` | **maison** (`src/extensions/side-panel.js` + hôte dans `browser-tabs/manager.js`) | Options / comportement, ouverture au clic d'action (`openPanelOnActionClick`) ou via `sidePanel.open` ; panneau droit en `WebContentsView` dans la session des onglets web. `onOpened` / `onClosed` : écouteurs no-op. |
+| `debugger`, `tabGroups`, `bookmarks`, `history`, `sessions`, `offscreen`, `tabCapture` | **versions minimales** (`runtime-preload.js`), seulement pour une permission déclarée | Inconnues d'Electron : sans objet, une extension qui y touche au démarrage plante avant d'enregistrer son bouton et son panneau (ChatGPT lit `chrome.debugger.onDetach` au lancement). Lectures = liste vide, actions = erreur « not supported in Lasco », événements jamais déclenchés. |
 | Barre d'outils, popups, gestion | **coquille du portail** + pont `lascoDesktop.browserExtensions` | La barre d'outils est dans la coquille (React) : on ne reprend pas `<browser-action-list>` (protocole `crx://` à ouvrir dans `persist:portal`). Desktop envoie l'état (icônes en data URL, badge, titre) ; la popup est une fenêtre native ancrée sous le bouton. |
 
 Le rappel `selectTab` de la bibliothèque n'est relayé au portail que pour une demande d'extension (`chrome.tabs.update({ active: true })`) : quand Lasco annonce lui-même une sélection ou un onglet créé, la bibliothèque rappelle aussi `selectTab`, et relayer cet écho faisait basculer l'onglet actif en boucle (`createSelectionEchoGuard`, `src/extensions/wiring.js`).
@@ -106,6 +107,8 @@ hostPermissions, permissionWarnings, siteAccess, sites, optionsUrl, storeUrl, er
 - `scripts/test-extensions-side-panel.js` : options globales / par onglet, comportement au clic,
   résolution du chemin, layout droit, sémantique d'ouverture / fermeture.
 - `scripts/test-extensions-registry.js` : registre par profil, politique, manifeste effectif.
+- `scripts/smoke-side-panel-chatgpt.js` (Electron, réseau) : installe ChatGPT, clique sur son bouton
+  et charge le panneau ; `SMOKE_TRACE_STARTUP=1` affiche l'erreur de démarrage du service worker.
 - `scripts/smoke-extensions.js` (Electron, réseau) : installe la sélection de référence dans un
   profil temporaire et relève ce qui fonctionne.
 
@@ -117,7 +120,7 @@ Relevé de `scripts/smoke-extensions.js` (Electron 44.5.1, Chromium 152), 28/11/
 |---|---|---|---|
 | uBlock Origin Lite | oui | service worker, 19 057 règles DNR actives, publicité bloquée / neutralisée, popup d'action, page d'options | `userScripts` et `offscreen` absents d'Electron (filtrage cosmétique avancé) |
 | Grammarly | oui | service worker, script de contenu (`grammarly-desktop-integration` dans la page), bouton, side panel | `identity.getAuthToken` absent (connexion par le site de Grammarly) |
-| ChatGPT | oui | service worker, bouton d'action → side panel (`openPanelOnActionClick`) | à vérifier à la main après installation depuis le store |
+| ChatGPT | oui | service worker, bouton d'action → `sidePanel.open` (panneau « Log in to ChatGPT ») | pilotage du navigateur par ChatGPT (`chrome.debugger`) non fourni ; relevé : `scripts/smoke-side-panel-chatgpt.js` |
 | React Developer Tools | oui | service worker, crochet `__REACT_DEVTOOLS_GLOBAL_HOOK__`, bouton | crochet inscrit au démarrage du service worker : une page ouverte juste avant peut le manquer (les suivantes l'ont) ; panneau DevTools à vérifier à la main |
 | Loom | oui | chargée, service worker, bouton | capture d'écran (`desktopCapture`, `tabCapture`) non fournie par Electron : enregistrement probablement impossible |
 | 1Password | oui | chargée, bouton, 1 règle DNR | intégration à l'app 1Password (messagerie native) : 1Password vérifie la signature du navigateur, Lasco n'est pas reconnu ; connexion dans l'extension seule à vérifier |
