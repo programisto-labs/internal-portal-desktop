@@ -85,6 +85,10 @@ const browserTabsBridge = {
   close: (payload) => invokeBrowserTab('browser-tab-close', payload),
   goBack: (payload) => invokeBrowserTab('browser-tab-go-back', payload),
   goForward: (payload) => invokeBrowserTab('browser-tab-go-forward', payload),
+  /** `{ tabId }` → `{ ok, index, entries: [{ url, title, offset }] }` (docs/tab-history.md). */
+  getHistory: (payload) => invokeBrowserTab('browser-tab-get-history', payload),
+  /** `{ tabId, offset }` : aller à une page de l'historique de l'onglet. */
+  goToOffset: (payload) => invokeBrowserTab('browser-tab-go-to-offset', payload),
   reload: (payload) => invokeBrowserTab('browser-tab-reload', payload),
   /** `{ tabId, muted }` : couper ou réactiver le son de l'onglet web. */
   setMuted: (payload) => invokeBrowserTab('browser-tab-set-muted', payload),

@@ -3116,6 +3116,59 @@ function createBrowserTabManager({
   }
 
   /**
+   * Historique de l'onglet pour le menu du clic droit sur Précédent / Suivant (docs/tab-history.md) :
+   * `{ ok, index, entries: [{ url, title }] }`, `index` = page affichée. Les pages hors web
+   * (`about:blank` de départ) sont retirées ; l'index suit.
+   */
+  function getHistory({ tabId } = {}) {
+    let entries = [];
+    let index = 0;
+    const slept = sleepingTabs.get(tabId);
+    if (slept && Array.isArray(slept.entries)) {
+      entries = slept.entries;
+      index = slept.index;
+    } else {
+      const entry = tabs.get(tabId);
+      if (!entry || entry.view.webContents.isDestroyed()) return { ok: false, error: 'unknown-tab' };
+      const history = entry.view.webContents.navigationHistory;
+      try {
+        entries = history && typeof history.getAllEntries === 'function' ? history.getAllEntries() : [];
+        index = history && typeof history.getActiveIndex === 'function' ? history.getActiveIndex() : entries.length - 1;
+      } catch (_) {
+        entries = [];
+      }
+    }
+    const items = [];
+    let activeIndex = -1;
+    entries.forEach((item, position) => {
+      const url = sanitizeBrowserUrl(item && item.url);
+      if (!url) return;
+      if (position === index) activeIndex = items.length;
+      items.push({
+        url,
+        title: typeof item.title === 'string' ? item.title.slice(0, 300) : '',
+        offset: position - index,
+      });
+    });
+    if (activeIndex < 0) return { ok: true, index: 0, entries: [] };
+    return { ok: true, index: activeIndex, entries: items };
+  }
+
+  /** Aller à une page de l'historique : `{ tabId, offset }` (-1 = précédente, 2 = deux pages plus loin). */
+  function goToOffset({ tabId, offset } = {}) {
+    if (!Number.isInteger(offset) || offset === 0 || Math.abs(offset) > 1000) return { ok: false, error: 'invalid-offset' };
+    if (wakeAtOffset(tabId, offset)) return { ok: true };
+    const entry = tabs.get(tabId);
+    if (!entry || entry.view.webContents.isDestroyed()) return { ok: false, error: 'unknown-tab' };
+    const history = entry.view.webContents.navigationHistory;
+    if (!history || typeof history.canGoToOffset !== 'function' || !history.canGoToOffset(offset)) {
+      return { ok: false, error: 'out-of-range' };
+    }
+    history.goToOffset(offset);
+    return { ok: true };
+  }
+
+  /**
    * Onglet web épinglé (docs/pinned-tabs.md) : `{ tabId, pinned, pinnedUrl }`, `pinnedUrl` = adresse à
    * l'épinglage. `pinned: false` (ou `pinnedUrl: null` sans `pinned`) le détache. Gardé hors de
    * l'entrée de l'onglet : il survit à la veille et à la recréation de la vue. Même appel que la garde
@@ -4094,6 +4147,8 @@ function createBrowserTabManager({
     close,
     goBack,
     goForward,
+    getHistory,
+    goToOffset,
     performHistoryGesture,
     handleHistoryWheel,
     reload,
