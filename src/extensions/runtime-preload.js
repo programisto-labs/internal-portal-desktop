@@ -3,7 +3,8 @@
 /**
  * APIs ajoutées par Lasco aux contextes d'extension (service worker et pages `chrome-extension://`),
  * en plus de celles d'Electron et d'`electron-chrome-extensions` (docs/extensions.md) :
- * `chrome.declarativeNetRequest`, `chrome.identity` (partiel) et `chrome.sidePanel`.
+ * `chrome.declarativeNetRequest`, `chrome.identity` (partiel), `chrome.sidePanel`, et des versions
+ * minimales des APIs inconnues d'Electron (`debugger`, `tabGroups`, `bookmarks`…).
  *
  * Les appels passent par le routeur d'`electron-chrome-extensions` (canal `crx-msg`), qui vérifie
  * l'extension appelante. Ce script est inscrit AVANT celui de la bibliothèque : elle gèle ensuite
@@ -151,6 +152,107 @@ function mainWorldInstall() {
       Object.defineProperty(chrome, 'sidePanel', { value: sidePanel, enumerable: true, configurable: true });
     } catch (_) {
       chrome.sidePanel = sidePanel;
+    }
+  }
+
+  // APIs de Chrome qu'Electron ne connaît pas (« Permission 'debugger' is unknown ») : sans objet,
+  // une extension qui y touche au démarrage (`chrome.debugger.onDetach.addListener`, ChatGPT)
+  // plante avant d'avoir enregistré son bouton ou son panneau latéral. Versions minimales : les
+  // lectures rendent une liste vide, les actions échouent avec un message, les événements ne se
+  // déclenchent jamais. Seulement pour une permission déclarée, comme Chrome.
+  const settle = (args, run) => {
+    const callback = typeof args[args.length - 1] === 'function' ? args.pop() : null;
+    const promise = Promise.resolve().then(run);
+    if (!callback) return promise;
+    promise.then(
+      (value) => callback(value),
+      () => callback(undefined),
+    );
+    return undefined;
+  };
+  const empty = (value) => (...args) => settle(args, () => (typeof value === 'function' ? value() : value));
+  const unsupported = (name) => (...args) =>
+    settle(args, () => {
+      throw new Error(`chrome.${name} is not supported in Lasco.`);
+    });
+  const stubs = {
+    debugger: () => ({
+      attach: unsupported('debugger.attach'),
+      detach: unsupported('debugger.detach'),
+      sendCommand: unsupported('debugger.sendCommand'),
+      getTargets: empty(() => []),
+      onEvent: event(),
+      onDetach: event(),
+      DetachReason: { CANCELED_BY_USER: 'canceled_by_user', TARGET_CLOSED: 'target_closed' },
+    }),
+    tabGroups: () => ({
+      TAB_GROUP_ID_NONE: -1,
+      get: unsupported('tabGroups.get'),
+      query: empty(() => []),
+      update: unsupported('tabGroups.update'),
+      move: unsupported('tabGroups.move'),
+      onCreated: event(),
+      onUpdated: event(),
+      onMoved: event(),
+      onRemoved: event(),
+    }),
+    bookmarks: () => ({
+      get: empty(() => []),
+      getTree: empty(() => []),
+      getChildren: empty(() => []),
+      getRecent: empty(() => []),
+      getSubTree: empty(() => []),
+      search: empty(() => []),
+      create: unsupported('bookmarks.create'),
+      update: unsupported('bookmarks.update'),
+      move: unsupported('bookmarks.move'),
+      remove: unsupported('bookmarks.remove'),
+      removeTree: unsupported('bookmarks.removeTree'),
+      onCreated: event(),
+      onRemoved: event(),
+      onChanged: event(),
+      onMoved: event(),
+      onChildrenReordered: event(),
+      onImportBegan: event(),
+      onImportEnded: event(),
+    }),
+    history: () => ({
+      search: empty(() => []),
+      getVisits: empty(() => []),
+      addUrl: unsupported('history.addUrl'),
+      deleteUrl: unsupported('history.deleteUrl'),
+      deleteRange: unsupported('history.deleteRange'),
+      deleteAll: unsupported('history.deleteAll'),
+      onVisited: event(),
+      onVisitRemoved: event(),
+    }),
+    sessions: () => ({
+      MAX_SESSION_RESULTS: 25,
+      getRecentlyClosed: empty(() => []),
+      getDevices: empty(() => []),
+      restore: unsupported('sessions.restore'),
+      onChanged: event(),
+    }),
+    offscreen: () => ({
+      Reason: {},
+      createDocument: unsupported('offscreen.createDocument'),
+      closeDocument: empty(undefined),
+      hasDocument: empty(false),
+    }),
+    tabCapture: () => ({
+      capture: unsupported('tabCapture.capture'),
+      getCapturedTabs: empty(() => []),
+      getMediaStreamId: unsupported('tabCapture.getMediaStreamId'),
+      onStatusChanged: event(),
+    }),
+  };
+  for (const [name, build] of Object.entries(stubs)) {
+    if (!permissions.includes(name) || chrome[name]) continue;
+    const api = build();
+    try {
+      Object.defineProperty(chrome, name, { value: api, enumerable: true, configurable: true });
+    } catch (_) {
+      chrome[name] = api;
     }
   }
 
