@@ -61,6 +61,31 @@ describe('link handling', () => {
 
 
 describe('hosted checkout from onboarding', () => {
+  it('recognises the live Checkout prefixes Stripe returns', () => {
+    const opened = [];
+    class BrowserWindow {
+      constructor() {
+        this.webContents = new EventEmitter();
+        this.webContents.setWindowOpenHandler = () => {};
+        this.webContents.session = { setPermissionRequestHandler() {}, setPermissionCheckHandler() {} };
+        opened.push(this);
+      }
+      loadURL = async () => {};
+      focus() {}
+      close() {}
+      isDestroyed = () => false;
+    }
+    const portalWindow = { webContents: { getURL: () => 'app://app.lascoapp.com/new' } };
+    for (const checkoutUrl of [
+      'https://checkout.stripe.com/c/pay/cs_test_fixture#fid',
+      'https://checkout.stripe.com/g/pay/cs_live_fixture#fid',
+    ]) {
+      const open = createOnboardingCheckoutOpener({ BrowserWindow, portalWindow, portalUrl: 'app://app.lascoapp.com/', returnToPortal() {} });
+      assert.equal(open(checkoutUrl), true, checkoutUrl);
+    }
+    assert.equal(opened.length, 2);
+  });
+
   it('opens outside the portal, then returns the checkout result to the original window', () => {
     const portalUrl = 'app://app.lascoapp.com';
     const checkoutUrl = 'https://checkout.stripe.com/c/pay/cs_test_fixture';
@@ -86,6 +111,7 @@ describe('hosted checkout from onboarding', () => {
     const open = createOnboardingCheckoutOpener({ BrowserWindow, portalWindow, portalUrl, returnToPortal });
 
     assert.equal(open('https://checkout.stripe.com.example/c/pay/test'), false);
+    assert.equal(open('https://checkout.stripe.com/c/other/cs_test_fixture'), false);
     assert.equal(open(checkoutUrl), true);
     assert.equal(open(checkoutUrl), true);
     assert.equal(windows.length, 1);
