@@ -1,5 +1,21 @@
 # Changelog
 
+## [2.27.0](https://github.com/programisto-labs/internal-portal-desktop/compare/v2.26.1...v2.27.0) (2026-12-09)
+
+
+### Nouveautés
+
+* **browser-tabs:** historique de l'onglet (clic droit sur Précédent / Suivant) ([18c9d0f](https://github.com/programisto-labs/internal-portal-desktop/commit/18c9d0ff5da1c662dfa9e06d1e0206117e74e010))
+* **browser-tabs:** historique de l'onglet pour le clic droit sur Précédent / Suivant ([13321ca](https://github.com/programisto-labs/internal-portal-desktop/commit/13321ca9b40a56555386835fe07363c929edec8b))
+
+
+### Corrections
+
+* **extensions:** ChatGPT ouvre son panneau latéral au clic ([6b29a9c](https://github.com/programisto-labs/internal-portal-desktop/commit/6b29a9c954a6d86e7e3257d4703aabe5f5cef123))
+* **extensions:** ChatGPT ouvre son panneau latéral au clic ([215e866](https://github.com/programisto-labs/internal-portal-desktop/commit/215e8663ed8366138bfb8f128d32376a56b46862))
+* **onboarding:** ouvrir le paiement Stripe aux adresses /g/pay/ ([5a35f25](https://github.com/programisto-labs/internal-portal-desktop/commit/5a35f25ba0612479cfe06d9a52fafb2e6749282a))
+* **onboarding:** ouvrir le paiement Stripe aux adresses /g/pay/ ([4c90a82](https://github.com/programisto-labs/internal-portal-desktop/commit/4c90a8264c1f4e7b7cf97ee59e4acb235b90ab49))
+
 ## [2.26.1](https://github.com/programisto-labs/internal-portal-desktop/compare/v2.26.0...v2.26.1) (2026-12-09)
 
 
