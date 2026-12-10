@@ -313,7 +313,17 @@ function createDownloadService({
   }
 
   function attach(targetSession, source, meta = {}) {
-    targetSession.on('will-download', (_event, item, webContents) => {
+    targetSession.on('will-download', (event, item, webContents) => {
+      // `meta.refuse(webContents)` : aucun téléchargement depuis cette page (fenêtre d'examen, docs/exam-mode.md).
+      if (typeof meta.refuse === 'function' && meta.refuse(webContents)) {
+        if (event && typeof event.preventDefault === 'function') event.preventDefault();
+        try {
+          item.cancel();
+        } catch (_) {
+          // Déjà annulé.
+        }
+        return;
+      }
       handleDownload(item, source, webContents, meta);
       try {
         onStarted({ webContents, source });

@@ -18,6 +18,10 @@
  *   `webChannels`. Un message refusé est ignoré (`on`) ou rejeté (`handle`) et journalisé une
  *   fois par canal.
  *
+ * - une page restreinte (fenêtre d'examen, docs/exam-mode.md : session et origine du portail, mais
+ *   aucun pont du portail) n'atteint que ses propres canaux (`restrictWebContents`), ni ceux du
+ *   portail ni ceux des pages web.
+ *
  * Une session est « web » par défaut : toute nouvelle partition d'onglets (profils, extensions…)
  * est donc fermée sans rien faire. Un nouveau canal appelé par une page web s'ajoute avec
  * `allowWebChannels`, et son gestionnaire vérifie lui-même l'onglet émetteur.
@@ -30,11 +34,17 @@ const REMOVE_METHODS = ['removeListener', 'off'];
 /**
  * Décision pure (testable sans Electron).
  * @param {{ channel: string, hasSender: boolean, sessionTrusted: boolean, frameUrl: string | null,
- *   isTrustedFrameUrl: (url: string) => boolean, webChannels: Set<string> }} input
+ *   isTrustedFrameUrl: (url: string) => boolean, webChannels: Set<string>,
+ *   restrictedChannels?: Set<string> | null }} input
  * @returns {boolean}
  */
-function isIpcAllowed({ channel, hasSender, sessionTrusted, frameUrl, isTrustedFrameUrl, webChannels }) {
-  if (webChannels.has(channel)) return true;
+function isIpcAllowed({ channel, hasSender, sessionTrusted, frameUrl, isTrustedFrameUrl, webChannels, restrictedChannels = null }) {
+  // Page restreinte : ses canaux seulement, et toujours depuis une page de confiance.
+  if (restrictedChannels) {
+    if (!restrictedChannels.has(channel)) return false;
+  } else if (webChannels.has(channel)) {
+    return true;
+  }
   if (!hasSender || !sessionTrusted) return false;
   if (typeof frameUrl !== 'string' || !frameUrl) return false;
   let protocol;
@@ -58,6 +68,8 @@ function isIpcAllowed({ channel, hasSender, sessionTrusted, frameUrl, isTrustedF
 function createIpcGate({ isTrustedFrameUrl, webChannels = [], log = (m) => console.warn(m) }) {
   const allowedWebChannels = new Set(webChannels);
   const trustedSessions = new WeakSet();
+  /** webContents id → canaux autorisés (pages restreintes). */
+  const restricted = new Map();
   const reported = new Set();
   /** Écouteur d'origine → écouteur filtré, par canal (pour `removeListener`). */
   const wrappedByChannel = new Map();
@@ -65,7 +77,15 @@ function createIpcGate({ isTrustedFrameUrl, webChannels = [], log = (m) => conso
 
   function senderInfo(event) {
     const sender = event && event.sender;
-    if (!sender || typeof sender !== 'object') return { hasSender: false, sessionTrusted: false, frameUrl: null };
+    if (!sender || typeof sender !== 'object') {
+      return { hasSender: false, sessionTrusted: false, frameUrl: null, restrictedChannels: null };
+    }
+    let restrictedChannels = null;
+    try {
+      restrictedChannels = restricted.get(sender.id) || null;
+    } catch (_) {
+      restrictedChannels = null;
+    }
     let sessionTrusted = false;
     try {
       sessionTrusted = Boolean(sender.session && trustedSessions.has(sender.session));
@@ -79,7 +99,7 @@ function createIpcGate({ isTrustedFrameUrl, webChannels = [], log = (m) => conso
     } catch (_) {
       frameUrl = null;
     }
-    return { hasSender: true, sessionTrusted, frameUrl };
+    return { hasSender: true, sessionTrusted, frameUrl, restrictedChannels };
   }
 
   function allows(event, channel) {
@@ -154,6 +174,14 @@ function createIpcGate({ isTrustedFrameUrl, webChannels = [], log = (m) => conso
       if (ses && typeof ses === 'object') trustedSessions.add(ses);
     },
     isTrustedSession: (ses) => Boolean(ses && trustedSessions.has(ses)),
+    /** Cette page (webContents) n'atteint que `channels` (fenêtre d'examen). */
+    restrictWebContents(webContentsId, channels) {
+      if (typeof webContentsId !== 'number') throw new TypeError('restrictWebContents needs a webContents id');
+      restricted.set(webContentsId, new Set([...(channels || [])].filter((c) => typeof c === 'string' && c)));
+    },
+    unrestrictWebContents(webContentsId) {
+      restricted.delete(webContentsId);
+    },
     /** Canaux qu'une page web peut appeler (son gestionnaire vérifie l'onglet émetteur). */
     allowWebChannels(channels) {
       for (const channel of channels || []) if (typeof channel === 'string' && channel) allowedWebChannels.add(channel);

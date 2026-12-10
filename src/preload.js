@@ -606,6 +606,17 @@ const desktopBridge = {
       set: () => ipcRenderer.invoke('default-browser-set'),
     },
   }),
+  /**
+   * Mode examen sécurisé (docs/exam-mode.md) : `available` (clé d'attestation dans cette version, hors
+   * mode VM) ; `start({ url, challenge, title })` ouvre la fenêtre d'examen → `{ ok: true }` ou
+   * `{ ok: false, error: 'busy' | 'invalid-url' | 'unavailable' }`.
+   */
+  ...(exposePortalBridges && !vmMode && {
+    examMode: Object.freeze({
+      available: process.argv.includes('--lasco-exam-available'),
+      start: (payload) => ipcRenderer.invoke('exam-mode-start', payload),
+    }),
+  }),
   /** Navigation privée (docs/private-browsing.md) : menu ☰ du navigateur du portail. */
   ...(exposePortalBridges && !vmMode && {
     privateBrowsing: { openWindow: () => ipcRenderer.invoke('private-window-open') },
