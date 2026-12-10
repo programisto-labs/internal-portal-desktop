@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.28.0](https://github.com/programisto-labs/internal-portal-desktop/compare/v2.27.2...v2.28.0) (2026-12-10)
+
+
+### Nouveautés
+
+* **exam-mode:** fenêtre d'examen sécurisée et attestation de Lasco Desktop ([915bd9d](https://github.com/programisto-labs/internal-portal-desktop/commit/915bd9d36818d2e4d46cb5ff23a04920df42f835))
+
 ## [2.27.2](https://github.com/programisto-labs/internal-portal-desktop/compare/v2.27.1...v2.27.2) (2026-12-10)
 
 
