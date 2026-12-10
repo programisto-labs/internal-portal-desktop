@@ -19,3 +19,6 @@ build/fileprovider.provisionprofile
 native/linux/drive-fuse/build/
 native/windows/cloud-files/build/
 build/entitlements.fileprovider.signed.plist
+
+# Mode examen (docs/exam-mode.md) : clé d’attestation écrite au build, jamais versionnée
+src/exam-window/attestation-key.generated.js

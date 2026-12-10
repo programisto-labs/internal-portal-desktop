@@ -98,6 +98,8 @@ const {
   newPrivatePartition,
   isDeniedInPrivate,
 } = require('./private-window/rules');
+const { resolveAttestationKey } = require('./exam-window/rules');
+const { createExamModeController } = require('./exam-window/window');
 const {
   applyBadgeCount,
   showAgentNotification,
@@ -245,6 +247,8 @@ function sendAppMenuCommand(command) {
  * Rebuilt whenever the page reports a new state (see `app-menu-set-state`).
  */
 function installApplicationMenu() {
+  // Épreuve en cours (docs/exam-mode.md) : son menu minimal reste ; le normal revient à la fermeture.
+  if (examModeController && examModeController.isActive()) return;
   const template = buildApplicationMenuTemplate({
     isMac: process.platform === 'darwin',
     state: appMenuState,
@@ -278,6 +282,57 @@ const NO_AGENTS = VM_MODE || process.argv.includes('--no-agents') || process.env
 const VM_ARG_FOR_PRELOAD = '--lasco-vm';
 const PORTAL_ORIGIN_ARG_PREFIX = '--lasco-portal-origin=';
 const NO_AGENTS_ARG = '--lasco-no-agents';
+
+/**
+ * Mode examen sécurisé (docs/exam-mode.md). Clé d'attestation : en développement la variable
+ * `LASCO_EXAM_ATTESTATION_KEY`, sinon le module écrit au build (scripts/write-exam-attestation-key.js).
+ * Jamais journalisée. Sans clé (ou en mode VM), `examMode.available` vaut false.
+ */
+const EXAM_ATTESTATION_KEY = resolveAttestationKey({
+  isDev,
+  env: process.env,
+  loadGenerated: () => require('./exam-window/attestation-key.generated'),
+});
+const EXAM_AVAILABLE_ARG = '--lasco-exam-available';
+function examModeAvailable() {
+  return !VM_MODE && Boolean(EXAM_ATTESTATION_KEY);
+}
+/** @type {ReturnType<typeof createExamModeController> | null} */
+let examModeController = null;
+function getExamMode() {
+  if (examModeController) return examModeController;
+  let iconPath = null;
+  try {
+    iconPath = getIconPath();
+  } catch (_) {
+    iconPath = null;
+  }
+  examModeController = createExamModeController({
+    BrowserWindow,
+    Menu,
+    dialog,
+    clipboard,
+    getPortalOrigin: () => PORTAL_ORIGIN,
+    getAttestationKey: () => EXAM_ATTESTATION_KEY,
+    isAvailable: examModeAvailable,
+    preloadPath: path.join(__dirname, 'exam-window', 'exam-preload.js'),
+    appVersion: app.getVersion(),
+    platform: process.platform,
+    // Reconnexion pendant l'épreuve : fournisseurs de connexion et autorisation de l'API, comme la fenêtre principale.
+    isAuthProviderUrl: (url) => isOAuthProviderNavigationUrl(url) || isApiHostNavigationUrl(url),
+    rewriteExternalNavigation: (url) =>
+      bundledRuntime ? bundledFront.rewriteExternalNavigation(url, bundledRuntime.publicOrigin) : null,
+    loadUrl: (win, url) => loadMainPortalUrl(win, url),
+    ipcGate,
+    suspendShortcuts: suspendGlobalShortcuts,
+    shortcutsSuspended: () => shortcutsSuspended,
+    resumeShortcuts: resumeGlobalShortcuts,
+    restoreMenu: installApplicationMenu,
+    focusPortal: () => showMainWindow(),
+    iconPath,
+  });
+  return examModeController;
+}
 
 const AUTO_RETRY_INTERVAL_MS = 5000;
 /** Mises à jour imposées (docs/updates.md) : une nouvelle version est vue dans l'heure. */
@@ -1160,6 +1215,8 @@ async function promptRestartForUpdate(info) {
  * otherwise the main window would only hide (background mode) and the update would never install.
  */
 function quitAndInstallUpdate() {
+  // Épreuve en cours (docs/exam-mode.md) : pas de redémarrage ; la mise à jour attend la fin de l'épreuve.
+  if (examModeController && examModeController.isActive()) return;
   isQuitting = true;
   autoUpdater.quitAndInstall(false, true);
 }
@@ -2347,6 +2404,7 @@ function createWindow({
         encodeTabWindowArg({ role, initialTab, windowKey: tabWindowKey }),
         ...(NO_AGENTS ? [NO_AGENTS_ARG] : []),
         ...(VM_MODE ? [VM_ARG_FOR_PRELOAD] : []),
+        ...(examModeAvailable() ? [EXAM_AVAILABLE_ARG] : []),
       ]
     },
     ...(iconPath && { icon: iconPath })
@@ -2668,6 +2726,11 @@ function traySources() {
 }
 
 function showMainWindow() {
+  // Épreuve en cours (docs/exam-mode.md) : rien ne ramène le portail devant, l'épreuve reprend le focus.
+  if (examModeController && examModeController.isActive()) {
+    examModeController.focus();
+    return null;
+  }
   let win = mainPortalWindow();
   if (!win) {
     createWindow();
@@ -4316,6 +4379,19 @@ function registerWindowIPC() {
     if (!fromPortal && !privateWindowEntry(win)) return { ok: false, error: 'forbidden' };
     return openPrivateWindow(win) ? { ok: true } : { ok: false, error: 'unavailable' };
   });
+  // Mode examen sécurisé (docs/exam-mode.md). Ouvert par le portail (cadre principal d'une fenêtre du
+  // portail, à l'origine du portail) ; attestation et fin depuis la fenêtre d'examen seulement.
+  ipcMain.handle('exam-mode-start', (event, payload) => {
+    if (!downloadsSender(event)) return { ok: false, error: 'unavailable' };
+    const p = payload && typeof payload === 'object' ? payload : {};
+    return getExamMode().start({
+      url: typeof p.url === 'string' ? p.url : '',
+      challenge: typeof p.challenge === 'string' ? p.challenge : '',
+      title: typeof p.title === 'string' ? p.title : '',
+    });
+  });
+  ipcMain.handle('exam-mode-attest', (event, options) => getExamMode().attest(event, options));
+  ipcMain.handle('exam-mode-finish', (event) => getExamMode().finish(event));
   ipcMain.handle('private-window-info', (event) => {
     if (!privateWindowEntry(BrowserWindow.fromWebContents(event.sender))) return { ok: false, error: 'forbidden' };
     return { ok: true, version: app.getVersion(), platform: process.platform };
@@ -4667,7 +4743,14 @@ if (!app.requestSingleInstanceLock()) {
       profileId: 'default',
       partition: BROWSER_PARTITION,
     });
-    getDownloadService().attach(session.fromPartition('persist:portal'), 'portal');
+    getDownloadService().attach(session.fromPartition('persist:portal'), 'portal', {
+      // Aucun téléchargement depuis la fenêtre d'examen (docs/exam-mode.md).
+      refuse: (wc) => Boolean(examModeController && examModeController.isExamWebContents(wc)),
+    });
+    // Épreuve en cours : une autre fenêtre de Lasco qui prend le focus est masquée, l'épreuve revient devant.
+    app.on('browser-window-focus', (_event, win) => {
+      if (examModeController && examModeController.isActive()) examModeController.guardFocus(win);
+    });
     getSafeBrowsing().start();
     registerWindowIPC();
     setupAutoUpdater();
@@ -4700,7 +4783,9 @@ if (!app.requestSingleInstanceLock()) {
     }
   });
 
-  app.on('before-quit', () => {
+  app.on('before-quit', (event) => {
+    // Épreuve en cours (docs/exam-mode.md) : confirmation d'abord ; « Quitter » ferme seulement l'épreuve.
+    if (examModeController && examModeController.interceptQuit(event)) return;
     isQuitting = true;
     if (vmControl) {
       void vmControl.close();

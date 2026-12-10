@@ -157,6 +157,8 @@ jobs:
         env:
           # Prefer repo secret if set; otherwise use the Actions token (contents: write).
           GH_TOKEN: ${{ secrets.GH_TOKEN || github.token }}
+          # Mode examen (docs/exam-mode.md) : clé d'attestation écrite dans l'app au build.
+          LASCO_EXAM_ATTESTATION_KEY: ${{ secrets.LASCO_EXAM_ATTESTATION_KEY }}
           # Signing identity comes from the keychain imported above (CSC_KEYCHAIN); no CSC_LINK here,
           # otherwise electron-builder would create its own temporary keychain again.
           CSC_IDENTITY_AUTO_DISCOVERY: "true"
@@ -237,6 +239,8 @@ jobs:
       - name: Build and publish Windows release
         env:
           GH_TOKEN: ${{ secrets.GH_TOKEN || github.token }}
+          # Mode examen (docs/exam-mode.md) : clé d'attestation écrite dans l'app au build.
+          LASCO_EXAM_ATTESTATION_KEY: ${{ secrets.LASCO_EXAM_ATTESTATION_KEY }}
         run: npm run publish:win
 
   # Linux : AppImage (mises à jour automatiques) et .deb, installé dans l'image de l'ordinateur Lasco (mode --vm,
@@ -288,6 +292,8 @@ jobs:
       - name: Build and publish Linux release
         env:
           GH_TOKEN: ${{ secrets.GH_TOKEN || github.token }}
+          # Mode examen (docs/exam-mode.md) : clé d'attestation écrite dans l'app au build.
+          LASCO_EXAM_ATTESTATION_KEY: ${{ secrets.LASCO_EXAM_ATTESTATION_KEY }}
         run: npm run publish:linux
 
       - name: Publish the SHA-256 of the .deb

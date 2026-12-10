@@ -46,6 +46,13 @@ describe('isIpcAllowed', () => {
   it('destroyed frame (no URL): refused', () => {
     assert.equal(isIpcAllowed({ ...base, frameUrl: null }), false);
   });
+  it('restricted page: only its own channels, even from the portal origin', () => {
+    const restrictedChannels = new Set(['exam-mode-attest']);
+    assert.equal(isIpcAllowed({ ...base, frameUrl: `${PORTAL}/x`, channel: 'exam-mode-attest', restrictedChannels }), true);
+    assert.equal(isIpcAllowed({ ...base, frameUrl: `${PORTAL}/x`, channel: 'host-ops-execute', restrictedChannels }), false);
+    assert.equal(isIpcAllowed({ ...base, frameUrl: `${PORTAL}/x`, channel: 'w', webChannels: new Set(['w']), restrictedChannels }), false);
+    assert.equal(isIpcAllowed({ ...base, sessionTrusted: false, frameUrl: `${PORTAL}/x`, channel: 'exam-mode-attest', restrictedChannels }), false);
+  });
   it('web channel: allowed from anywhere', () => {
     assert.equal(isIpcAllowed({ ...base, sessionTrusted: false, frameUrl: 'https://evil.test/', channel: 'w', webChannels: new Set(['w']) }), true);
   });
@@ -79,6 +86,19 @@ describe('createIpcGate', () => {
     ipcMain.emit('lasco-pw:field', event(webSession, 'https://site.test/login'));
     ipcMain.emit('crx-msg', event(webSession, 'https://site.test/'));
     assert.deepEqual(seen, ['pw', 'crx']);
+  });
+
+  it('restrictWebContents limits one page, unrestrict gives it back', async () => {
+    const { ipcMain, portalSession, gate } = setup();
+    ipcMain.handle('host-ops-execute', () => 'ok');
+    ipcMain.handle('exam-mode-attest', () => 'proof');
+    const ev = (id) => ({ sender: { id, session: portalSession }, senderFrame: { url: `${PORTAL}/e/x/dashboard/mes-epreuves/1`, isDestroyed: () => false } });
+    gate.restrictWebContents(7, ['exam-mode-attest']);
+    await assert.rejects(ipcMain.invoke('host-ops-execute', ev(7)), /forbidden/);
+    assert.equal(await ipcMain.invoke('exam-mode-attest', ev(7)), 'proof');
+    assert.equal(await ipcMain.invoke('host-ops-execute', ev(8)), 'ok');
+    gate.unrestrictWebContents(7);
+    assert.equal(await ipcMain.invoke('host-ops-execute', ev(7)), 'ok');
   });
 
   it('removeListener still removes the original listener', () => {
