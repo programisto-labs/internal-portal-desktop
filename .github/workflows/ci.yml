@@ -1,17 +1,17 @@
 name: CI (desktop)
 
-# Chaque PR (dont les montées d'Electron ouvertes par Dependabot) : tests unitaires, puis build macOS
-# non signé qui pose les fusibles (build/hooks/after-pack-fuses.js) et vérifie l'app empaquetée.
+# Chaque PR (dont les montées d'Electron ouvertes par Dependabot), chaque push sur main,
+# la file de fusion et un workflow_dispatch : le check « CI OK » est toujours publié.
+# Les jobs de test ne tournent que si au moins un fichier hors mobile/** et hors Markdown
+# a changé — même critère que l'ancien paths-ignore. Un PR limité à la doc ou au mobile
+# ne lance donc pas le build macOS, mais CI OK passe (jobs légitimement sautés).
+# Sans ce gate, un paths-ignore ferait manquer le check exigé et bloquerait la PR.
 on:
   pull_request:
-    paths-ignore:
-      - "mobile/**"
-      - "**/*.md"
   push:
     branches: [main]
-    paths-ignore:
-      - "mobile/**"
-      - "**/*.md"
+  merge_group:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -21,8 +21,177 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    name: Relevant changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      desktop: ${{ steps.filter.outputs.desktop }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          fetch-tags: false
+      - id: filter
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          MERGE_BASE: ${{ github.event.merge_group.base_sha }}
+          MERGE_HEAD: ${{ github.event.merge_group.head_sha }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+
+          # Même périmètre que l'ancien paths-ignore : mobile/** et **/*.md.
+          # Un fichier est « desktop » dès qu'il n'est dans aucun des deux.
+          is_relevant() {
+            case "$1" in
+              mobile/*|*.md) return 1 ;;
+              *) return 0 ;;
+            esac
+          }
+
+          assert_ignored() {
+            if is_relevant "$1"; then
+              echo "::error::Classifier bug: '$1' should be ignored."
+              exit 1
+            fi
+          }
+          assert_relevant() {
+            if ! is_relevant "$1"; then
+              echo "::error::Classifier bug: '$1' should run CI."
+              exit 1
+            fi
+          }
+          assert_ignored "README.md"
+          assert_ignored "docs/security.md"
+          assert_ignored "mobile/src/app.js"
+          assert_ignored "mobile/ios/App/AppDelegate.swift"
+          assert_ignored "mobile/README.md"
+          assert_ignored "CHANGELOG.md"
+          assert_relevant "src/main.js"
+          assert_relevant "src/mobile/readme.js"
+          assert_relevant ".github/workflows/ci.yml"
+          assert_relevant "package.json"
+          assert_relevant ".release-please-manifest.json"
+          assert_relevant "security/minimum-version.json"
+
+          # Incertain (SHA absent, git diff en erreur) → toute la CI.
+          # On ne saute les tests que lorsque chaque chemin listé est ignoré.
+          # Le diff git n'a pas le plafond de 300 fichiers de l'API compare.
+          full=false
+          files=""
+          ensure_commit() {
+            local sha="$1"
+            if [ -z "$sha" ]; then
+              return 1
+            fi
+            if git cat-file -e "$sha^{commit}" 2>/dev/null; then
+              return 0
+            fi
+            git fetch --no-tags origin "$sha" || return 1
+          }
+
+          range=""
+          case "$EVENT_NAME" in
+            pull_request)
+              if [ -z "$PR_BASE" ] || [ -z "$PR_HEAD" ] || ! ensure_commit "$PR_BASE" || ! ensure_commit "$PR_HEAD"; then
+                echo "::warning::Pull request commits unavailable; running full CI."
+                full=true
+              else
+                # Triple-dot : fichiers de la PR, pas le retard sur main.
+                range="${PR_BASE}...${PR_HEAD}"
+              fi
+              ;;
+            push)
+              if [ "$BEFORE" = "0000000000000000000000000000000000000000" ] || [ -z "$BEFORE" ]; then
+                echo "::warning::Push without a base commit; running full CI."
+                full=true
+              elif ! ensure_commit "$BEFORE" || ! ensure_commit HEAD; then
+                echo "::warning::Push commits unavailable; running full CI."
+                full=true
+              else
+                range="${BEFORE}..HEAD"
+              fi
+              ;;
+            merge_group)
+              if [ -z "$MERGE_BASE" ] || [ -z "$MERGE_HEAD" ] || ! ensure_commit "$MERGE_BASE" || ! ensure_commit "$MERGE_HEAD"; then
+                echo "::warning::Merge group commits unavailable; running full CI."
+                full=true
+              else
+                range="${MERGE_BASE}...${MERGE_HEAD}"
+              fi
+              ;;
+            workflow_dispatch)
+              if ! git fetch --no-tags origin "$DEFAULT_BRANCH"; then
+                echo "::warning::Could not fetch ${DEFAULT_BRANCH}; running full CI."
+                full=true
+              else
+                range="origin/${DEFAULT_BRANCH}...HEAD"
+              fi
+              ;;
+            *)
+              echo "::warning::Unexpected event '${EVENT_NAME}'; running full CI."
+              full=true
+              ;;
+          esac
+
+          if [ "$full" != true ]; then
+            set +e
+            status_out="$(git diff --name-status -M --find-renames "$range" 2>/tmp/ci-changes-diff.err)"
+            diff_rc=$?
+            set -e
+            if [ "$diff_rc" -ne 0 ]; then
+              echo "::warning::git diff failed (${diff_rc}); running full CI."
+              cat /tmp/ci-changes-diff.err >&2 || true
+              full=true
+            else
+              while IFS=$'\t' read -r status old new; do
+                [ -z "$status" ] && continue
+                case "$status" in
+                  R*|C*)
+                    files+="${old}"$'\n'"${new}"$'\n'
+                    ;;
+                  *)
+                    files+="${old}"$'\n'
+                    ;;
+                esac
+              done <<< "$status_out"
+            fi
+          fi
+
+          desktop=false
+          if [ "$full" = true ]; then
+            desktop=true
+          else
+            while IFS= read -r path; do
+              [ -z "$path" ] && continue
+              if is_relevant "$path"; then
+                desktop=true
+                break
+              fi
+            done <<< "$files"
+          fi
+
+          echo "event=$EVENT_NAME desktop=$desktop"
+          if [ -n "$files" ]; then
+            echo "Changed paths:"
+            printf '%s\n' "$files"
+          fi
+          echo "desktop=$desktop" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Relevant changes"
+            echo
+            echo "desktop=\`$desktop\` (full fallback: $full)"
+          } >> "$GITHUB_STEP_SUMMARY"
+
   unit:
     name: Unit tests
+    needs: changes
+    if: ${{ needs.changes.outputs.desktop == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -41,7 +210,10 @@ jobs:
   drive-on-demand-linux:
     name: My Drive on demand (Linux, FUSE)
     runs-on: ubuntu-22.04
-    needs: unit
+    needs: [changes, unit]
+    # always() pour évaluer la condition même si unit a été sauté : pas de FUSE, Cloud Files
+    # ni de build macOS si le diff n'est que doc/mobile, ni si les tests unitaires ont échoué.
+    if: ${{ always() && needs.changes.outputs.desktop == 'true' && needs.unit.result == 'success' }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -54,7 +226,8 @@ jobs:
   drive-on-demand-windows:
     name: My Drive on demand (Windows, Cloud Files)
     runs-on: windows-latest
-    needs: unit
+    needs: [changes, unit]
+    if: ${{ always() && needs.changes.outputs.desktop == 'true' && needs.unit.result == 'success' }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -66,7 +239,8 @@ jobs:
   package-macos:
     name: Package (macOS, unsigned) + fuses
     runs-on: macos-latest
-    needs: unit
+    needs: [changes, unit]
+    if: ${{ always() && needs.changes.outputs.desktop == 'true' && needs.unit.result == 'success' }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -91,3 +265,80 @@ jobs:
           got="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' 'dist/mac-arm64/Lasco.app/Contents/Frameworks/Electron Framework.framework/Resources/Info.plist')"
           echo "Electron $got (lock: $want)"
           [ "$want" = "$got" ]
+
+  # Nom du check (API Checks) : exactement « CI OK ». Toujours exécuté, y compris si les
+  # autres jobs ont été sautés ou ont échoué, pour que le ruleset ne reste pas en attente.
+  ci-ok:
+    name: CI OK
+    needs: [changes, unit, drive-on-demand-linux, drive-on-demand-windows, package-macos]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require the relevant CI jobs
+        shell: bash
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          DESKTOP: ${{ needs.changes.outputs.desktop }}
+          UNIT: ${{ needs.unit.result }}
+          DRIVE_LINUX: ${{ needs.drive-on-demand-linux.result }}
+          DRIVE_WINDOWS: ${{ needs.drive-on-demand-windows.result }}
+          MACOS: ${{ needs.package-macos.result }}
+        run: |
+          set -euo pipefail
+          echo "changes=$CHANGES desktop=$DESKTOP"
+          echo "unit=$UNIT linux=$DRIVE_LINUX windows=$DRIVE_WINDOWS macos=$MACOS"
+          {
+            echo "### CI OK"
+            echo
+            echo "| job | result |"
+            echo "| --- | --- |"
+            echo "| Relevant changes | $CHANGES |"
+            echo "| Unit tests | $UNIT |"
+            echo "| My Drive Linux | $DRIVE_LINUX |"
+            echo "| My Drive Windows | $DRIVE_WINDOWS |"
+            echo "| Package macOS | $MACOS |"
+            echo
+            echo "desktop=\`$DESKTOP\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if [ "$CHANGES" != "success" ]; then
+            echo "::error::Change detection did not succeed ($CHANGES)."
+            exit 1
+          fi
+
+          fail=0
+          require_success() {
+            local name="$1" result="$2"
+            if [ "$result" != "success" ]; then
+              echo "::error::${name} is ${result} (expected success)."
+              return 1
+            fi
+          }
+          accept_skipped() {
+            local name="$1" result="$2"
+            case "$result" in
+              success|skipped) return 0 ;;
+              *)
+                echo "::error::${name} is ${result}."
+                return 1
+                ;;
+            esac
+          }
+
+          if [ "$DESKTOP" = "true" ]; then
+            require_success "Unit tests" "$UNIT" || fail=1
+            require_success "My Drive on demand (Linux, FUSE)" "$DRIVE_LINUX" || fail=1
+            require_success "My Drive on demand (Windows, Cloud Files)" "$DRIVE_WINDOWS" || fail=1
+            require_success "Package (macOS, unsigned) + fuses" "$MACOS" || fail=1
+          elif [ "$DESKTOP" = "false" ]; then
+            accept_skipped "Unit tests" "$UNIT" || fail=1
+            accept_skipped "My Drive on demand (Linux, FUSE)" "$DRIVE_LINUX" || fail=1
+            accept_skipped "My Drive on demand (Windows, Cloud Files)" "$DRIVE_WINDOWS" || fail=1
+            accept_skipped "Package (macOS, unsigned) + fuses" "$MACOS" || fail=1
+            echo "No desktop-relevant changes; CI jobs skipped."
+          else
+            echo "::error::Unexpected desktop flag '${DESKTOP}'."
+            exit 1
+          fi
+          exit "$fail"

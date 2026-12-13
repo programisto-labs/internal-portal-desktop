@@ -19,6 +19,8 @@ on:
 permissions:
   contents: write
   pull-requests: write
+  # workflow_dispatch de CI (desktop) : la PR ouverte avec GITHUB_TOKEN ne déclenche pas pull_request.
+  actions: write
 
 jobs:
   raise:
@@ -43,6 +45,7 @@ jobs:
           VERSION: ${{ inputs.version }}
           REASON: ${{ inputs.reason }}
         run: |
+          set -euo pipefail
           node -e '
             const fs = require("fs");
             const out = { minimumVersion: process.env.VERSION, reason: process.env.REASON.slice(0, 300), updatedAt: new Date().toISOString().slice(0, 10) };
@@ -57,3 +60,15 @@ jobs:
           git push -u origin "$branch"
           gh pr create --base main --head "$branch" --title "chore(security): version minimale $VERSION" \
             --body "Relève la version minimale de Lasco Desktop à $VERSION. Raison : $REASON. Voir docs/security.md."
+          # GITHUB_TOKEN n'émet pas pull_request. workflow_dispatch est l'exception : CI (desktop)
+          # tourne sur cette branche et publie le check « CI OK ».
+          for i in 1 2 3 4 5; do
+            if gh workflow run ci.yml --ref "$branch"; then
+              echo "CI (desktop) déclenché sur $branch"
+              exit 0
+            fi
+            echo "workflow_dispatch en échec (essai ${i}/5)"
+            sleep $((i * 3))
+          done
+          echo "::error::Impossible de déclencher CI (desktop) sur ${branch}."
+          exit 1

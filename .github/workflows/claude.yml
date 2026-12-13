@@ -16,6 +16,8 @@ concurrency:
 
 jobs:
   claude:
+    outputs:
+      branch_name: ${{ steps.claude.outputs.branch_name }}
     if: |
       (github.event_name == 'issue_comment' && contains(github.event.comment.body, '@claude')) ||
       (github.event_name == 'pull_request_review_comment' && contains(github.event.comment.body, '@claude')) ||
@@ -40,6 +42,7 @@ jobs:
       - name: Install dependencies
         run: npm ci --ignore-scripts
       - uses: anthropics/claude-code-action@v1
+        id: claude
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           branch_prefix: claude/
@@ -47,3 +50,31 @@ jobs:
             --max-turns 80
             --allowedTools "Bash(npm run *),Bash(npm ci *),Bash(npx *),Bash(node *),Bash(git *),Bash(gh pr *),Bash(gh issue *),Edit,Write,Read,Glob,Grep"
             --append-system-prompt "Tu travailles sur l'app desktop Electron de Lasco (src/main.js, src/preload.js, src/browser-tabs/). Le front web est dans le repo programisto-labs/internal-portal (apps/frontend) : si un ticket nécessite aussi des changements côté web, implémente uniquement la partie desktop ici et décris précisément dans la PR ce qu'il faut côté web. Règles : 1) Travaille sur une branche de feature créée depuis main. 2) Ouvre une PR vers main mais ne merge jamais et n'active jamais l'auto-merge. 3) Avant chaque push, lance npm run test:unit et ajoute des tests node --test pour la logique ajoutée. 4) Reste générique SaaS : aucun nom de client, de personne ou d'email. 5) Ne touche jamais aux secrets, à la signature ni aux workflows de release."
+
+  # Branche poussée avec GITHUB_TOKEN : pull_request ne part pas, donc « CI OK » manquerait.
+  # Job séparé pour ne pas donner actions:write au jeton dont Claude dispose.
+  trigger-ci:
+    name: Trigger CI
+    needs: claude
+    if: ${{ needs.claude.result == 'success' && needs.claude.outputs.branch_name != '' }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Dispatch CI (desktop) on the Claude branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ needs.claude.outputs.branch_name }}
+        run: |
+          set -euo pipefail
+          echo "Claude branch: $BRANCH"
+          for i in 1 2 3 4 5; do
+            if gh workflow run ci.yml --ref "$BRANCH"; then
+              echo "Dispatched CI (desktop) on $BRANCH"
+              exit 0
+            fi
+            echo "workflow_dispatch failed (attempt ${i}/5)"
+            sleep $((i * 3))
+          done
+          echo "::error::Could not dispatch CI (desktop) on ${BRANCH}."
+          exit 1
