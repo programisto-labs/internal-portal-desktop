@@ -3,6 +3,9 @@ name: Release Please (desktop)
 # Every push to main updates one release PR ("chore(release): vX.Y.Z"): version in package.json,
 # CHANGELOG.md, computed from Conventional Commits (feat → minor, fix → patch, "!" → major).
 # Merging that PR creates the tag and the GitHub release, then builds and publishes Lasco Desktop.
+# This workflow does not push commits to main: release-please only updates its own branch
+# (release-please--branches--main--…) and, once that PR is merged, creates the tag and the
+# GitHub release on the commit already on main.
 # Commits under mobile/ do not count: the mobile app has its own tags (mobile-v*).
 
 on:

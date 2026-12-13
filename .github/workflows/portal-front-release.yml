@@ -7,10 +7,15 @@ name: Release on internal-portal front changes
 # (vX.Y.Z+1 : package.json, manifeste release-please, CHANGELOG, tag) et lance la release habituelle.
 #
 # - Rien n'est publié si seuls des fichiers hors front ont changé (API, docs…), ni pendant qu'une release
-#   est encore en brouillon (build en cours ou release-please qui vient de taguer).
+#   est encore en brouillon (build en cours ou release-please qui vient de taguer), ni tant qu'une PR
+#   portal-front/* est ouverte.
 # - internal-portal peut aussi déclencher tout de suite : repository_dispatch « portal-main-updated »
 #   (jeton avec écriture sur ce dépôt), ou à la main (workflow_dispatch, « force » pour ignorer les filtres).
 # - Des merges rapprochés donnent une seule release : un seul passage à la fois, le plus récent en attente.
+# - On n'écrit pas sur main. GitHub refuse l'app Actions comme exception d'un ruleset de dépôt, donc un
+#   push direct serait bloqué dès que « CI OK » est obligatoire. On ouvre une PR (portal-front/vX.Y.Z),
+#   on lance CI (desktop) en workflow_dispatch pour publier « CI OK », puis l'auto-merge. Le tag et la
+#   release brouillon ne sont créés qu'après la fusion.
 on:
   schedule:
     - cron: "*/10 * * * *"
@@ -26,6 +31,9 @@ on:
 
 permissions:
   contents: write
+  pull-requests: write
+  # workflow_dispatch de CI (desktop) : la PR ouverte avec GITHUB_TOKEN ne déclenche pas pull_request.
+  actions: write
 
 concurrency:
   group: portal-front-release
@@ -38,6 +46,8 @@ jobs:
   cut:
     name: Cut a release if the portal front changed
     runs-on: ubuntu-latest
+    # CI (desktop) inclut le package macOS, puis on attend la fusion avant de taguer.
+    timeout-minutes: 120
     outputs:
       tag: ${{ steps.cut.outputs.tag }}
       portal_sha: ${{ steps.decide.outputs.portal_sha }}
@@ -72,6 +82,14 @@ jobs:
             echo "release=false" >> "$GITHUB_OUTPUT"; exit 0
           fi
 
+          open_pr="$(gh pr list --repo "$GITHUB_REPOSITORY" --base main --state open --limit 30 \
+            --json number,headRefName \
+            --jq '[.[] | select(.headRefName | startswith("portal-front/"))][0] | if . == null then "" else "#\(.number) \(.headRefName)" end')"
+          if [ -n "$open_pr" ]; then
+            echo "::warning::Portal front PR still open ($open_pr): next pass will check again."
+            echo "release=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+
           body="$(gh release view --repo "$GITHUB_REPOSITORY" --json body --jq .body 2>/dev/null || true)"
           embedded="$(sed -n 's/^<!-- portal-front-sha: \([0-9a-f]\{40\}\) -->$/\1/p' <<<"$body" | tail -n1)"
           echo "embedded in the latest release: ${embedded:-unknown}"
@@ -103,7 +121,7 @@ jobs:
           ref: main
           fetch-depth: 0
 
-      - name: Bump, tag and draft the release
+      - name: Open the release PR, merge it, then tag
         id: cut
         if: steps.decide.outputs.release == 'true'
         env:
@@ -116,7 +134,7 @@ jobs:
           npm version patch --no-git-tag-version --ignore-scripts >/dev/null
           next="$(node -p "require('./package.json').version")"
           tag="v$next"
-          if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+          if git rev-parse -q --verify "refs/tags/$tag" >/dev/null || git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null; then
             echo "::error::Tag $tag already exists."; exit 1
           fi
 
@@ -128,17 +146,107 @@ jobs:
             "$next" "$GITHUB_REPOSITORY" "$previous" "$tag" "$(date -u +%Y-%m-%d)" "$short")"
           { head -n 2 CHANGELOG.md; printf '%s\n\n' "$section"; tail -n +3 CHANGELOG.md; } > changelog.tmp
           mv changelog.tmp CHANGELOG.md
+          printf '%s\n' "$section" | tail -n +4 > notes.md
 
+          branch="portal-front/$tag"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$branch"
           git add package.json package-lock.json .release-please-manifest.json CHANGELOG.md
           git commit -q -m "chore(release): $tag" -m "Front d'internal-portal main $PORTAL_SHA."
-          git tag "$tag"
-          # Atomic: if main moved meanwhile, nothing is pushed and the next pass starts over.
-          git push --atomic origin HEAD:main "refs/tags/$tag"
 
-          printf '%s\n' "$section" | tail -n +4 > notes.md
-          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --draft --title "$tag" --notes-file notes.md --verify-tag
+          # Branche du bot uniquement : pas main. --force-with-lease si une tentative précédente
+          # a laissé la branche sans PR ouverte (le passage suivant est alors bloqué sinon).
+          # Refspec explicite : `git fetch origin <branche>` ne met à jour que FETCH_HEAD.
+          if git fetch origin "refs/heads/${branch}:refs/remotes/origin/${branch}"; then
+            git push --force-with-lease="refs/heads/${branch}:refs/remotes/origin/${branch}" origin "HEAD:refs/heads/${branch}"
+          else
+            git push -u origin "HEAD:refs/heads/${branch}"
+          fi
+
+          pr_body="Embarque le front d'internal-portal main \`$PORTAL_SHA\`. Ouverte par portal-front-release. Le tag \`$tag\` est créé après la fusion, une fois « CI OK » vert, puis la release habituelle est publiée."
+          pr_url="$(gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$branch" \
+            --title "chore(release): $tag" \
+            --body "$pr_body")"
+          echo "PR: $pr_url"
+          pr_number="$(gh pr view "$branch" --repo "$GITHUB_REPOSITORY" --json number -q .number)"
+
+          dispatch_ci() {
+            local i
+            for i in 1 2 3 4 5; do
+              if gh workflow run ci.yml --ref "$branch"; then
+                echo "Dispatched CI (desktop) on $branch"
+                return 0
+              fi
+              echo "workflow_dispatch failed (attempt ${i}/5)"
+              sleep $((i * 3))
+            done
+            echo "::error::Could not dispatch CI (desktop) on ${branch}."
+            return 1
+          }
+
+          wait_ci_ok() {
+            local sha="$1" i conclusion
+            for i in $(seq 1 135); do
+              conclusion="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${sha}/check-runs?per_page=100" \
+                --jq '[.check_runs[] | select(.name=="CI OK")] | sort_by(.started_at) | last | .conclusion // "pending"')"
+              echo "CI OK on $sha: $conclusion (try $i)"
+              case "$conclusion" in
+                success) return 0 ;;
+                failure|cancelled|timed_out|startup_failure|action_required|stale)
+                  echo "::error::CI OK is ${conclusion} on ${sha}."
+                  return 1
+                  ;;
+              esac
+              sleep 20
+            done
+            echo "::error::Timed out waiting for CI OK on ${sha}."
+            return 1
+          }
+
+          dispatch_ci
+          sha="$(git rev-parse HEAD)"
+          wait_ci_ok "$sha"
+
+          # main a pu avancer pendant CI : on rattrape la branche une fois, puis on relance CI.
+          git fetch origin "refs/heads/main:refs/remotes/origin/main"
+          if ! git merge-base --is-ancestor origin/main HEAD; then
+            echo "main moved; updating $branch and re-running CI."
+            git merge origin/main -m "Merge main into $branch"
+            git push origin "HEAD:refs/heads/$branch"
+            sha="$(git rev-parse HEAD)"
+            dispatch_ci
+            wait_ci_ok "$sha"
+          fi
+
+          # --auto : si le ruleset exige encore quelque chose, GitHub fusionne quand c'est vert.
+          # « CI OK » l'est déjà. Pas de --admin : Actions ne peut pas contourner le ruleset.
+          gh pr merge "$pr_number" --repo "$GITHUB_REPOSITORY" --auto --squash \
+            --match-head-commit "$sha" \
+            --subject "chore(release): $tag" \
+            --body "Front d'internal-portal main ${PORTAL_SHA}."
+
+          merged=false
+          for i in $(seq 1 60); do
+            state="$(gh pr view "$pr_number" --repo "$GITHUB_REPOSITORY" --json state -q .state)"
+            echo "PR #$pr_number state=$state (try $i)"
+            if [ "$state" = "MERGED" ]; then
+              merged=true
+              break
+            fi
+            sleep 10
+          done
+          if [ "$merged" != true ]; then
+            echo "::error::PR #$pr_number was not merged; tag $tag was not created."
+            exit 1
+          fi
+
+          merge_sha="$(gh pr view "$pr_number" --repo "$GITHUB_REPOSITORY" --json mergeCommit -q .mergeCommit.oid)"
+          git fetch origin "$merge_sha"
+          git tag "$tag" "$merge_sha"
+          git push origin "refs/tags/$tag"
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --draft --title "$tag" \
+            --notes-file notes.md --target "$merge_sha" --verify-tag
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
   publish:
