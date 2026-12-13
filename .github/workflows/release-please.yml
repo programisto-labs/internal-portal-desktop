@@ -3,6 +3,9 @@ name: Release Please (desktop)
 # Every push to main updates one release PR ("chore(release): vX.Y.Z"): version in package.json,
 # CHANGELOG.md, computed from Conventional Commits (feat → minor, fix → patch, "!" → major).
 # Merging that PR creates the tag and the GitHub release, then builds and publishes Lasco Desktop.
+# This workflow does not push commits to main: release-please only updates its own branch
+# (release-please--branches--main--…) and, once that PR is merged, creates the tag and the
+# GitHub release on the commit already on main.
 # Commits under mobile/ do not count: the mobile app has its own tags (mobile-v*).
 
 on:
@@ -13,6 +16,8 @@ on:
 permissions:
   contents: write
   pull-requests: write
+  # workflow_dispatch de CI (desktop) : un PR ouvert avec GITHUB_TOKEN ne déclenche pas pull_request.
+  actions: write
 
 concurrency:
   group: release-please
@@ -42,6 +47,30 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.release.outputs.tag_name }}
         run: gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=true
+
+      # GITHUB_TOKEN does not trigger pull_request on the release PR, so the required
+      # « CI OK » check would never be reported. workflow_dispatch is the exception.
+      - name: Trigger CI on the release PR
+        if: steps.release.outputs.prs_created == 'true'
+        # A dispatch failure must not block publishing when this run also cut a release.
+        continue-on-error: ${{ steps.release.outputs.release_created == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_JSON: ${{ steps.release.outputs.pr }}
+        run: |
+          set -euo pipefail
+          branch="$(jq -er '.headBranchName' <<<"$PR_JSON")"
+          echo "Release PR branch: $branch"
+          for i in 1 2 3 4 5; do
+            if gh workflow run ci.yml --ref "$branch"; then
+              echo "Dispatched CI (desktop) on $branch"
+              exit 0
+            fi
+            echo "workflow_dispatch failed (attempt ${i}/5)"
+            sleep $((i * 3))
+          done
+          echo "::error::Could not dispatch CI (desktop) on ${branch}."
+          exit 1
 
   publish:
     name: Build and publish
