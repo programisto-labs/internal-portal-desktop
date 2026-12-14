@@ -2,8 +2,8 @@ name: CI (desktop)
 
 # Chaque PR (dont les montées d'Electron ouvertes par Dependabot), chaque push sur main,
 # la file de fusion et un workflow_dispatch : le check « CI OK » est toujours publié.
-# Les jobs de test ne tournent que si au moins un fichier hors mobile/** et hors Markdown
-# a changé — même critère que l'ancien paths-ignore. Un PR limité à la doc ou au mobile
+# Les jobs de test ne tournent que si au moins un fichier hors Markdown a changé.
+# Un PR limité à la doc
 # ne lance donc pas le build macOS, mais CI OK passe (jobs légitimement sautés).
 # Sans ce gate, un paths-ignore ferait manquer le check exigé et bloquerait la PR.
 on:
@@ -45,11 +45,10 @@ jobs:
         run: |
           set -euo pipefail
 
-          # Même périmètre que l'ancien paths-ignore : mobile/** et **/*.md.
-          # Un fichier est « desktop » dès qu'il n'est dans aucun des deux.
+          # Un fichier est « desktop » dès qu'il n'est pas du Markdown.
           is_relevant() {
             case "$1" in
-              mobile/*|*.md) return 1 ;;
+              *.md) return 1 ;;
               *) return 0 ;;
             esac
           }
@@ -68,9 +67,6 @@ jobs:
           }
           assert_ignored "README.md"
           assert_ignored "docs/security.md"
-          assert_ignored "mobile/src/app.js"
-          assert_ignored "mobile/ios/App/AppDelegate.swift"
-          assert_ignored "mobile/README.md"
           assert_ignored "CHANGELOG.md"
           assert_relevant "src/main.js"
           assert_relevant "src/mobile/readme.js"
@@ -193,6 +189,7 @@ jobs:
     needs: changes
     if: ${{ needs.changes.outputs.desktop == 'true' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -210,9 +207,10 @@ jobs:
   drive-on-demand-linux:
     name: My Drive on demand (Linux, FUSE)
     runs-on: ubuntu-22.04
+    timeout-minutes: 30
     needs: [changes, unit]
     # always() pour évaluer la condition même si unit a été sauté : pas de FUSE, Cloud Files
-    # ni de build macOS si le diff n'est que doc/mobile, ni si les tests unitaires ont échoué.
+    # ni de build macOS si le diff n'est que de la doc, ni si les tests unitaires ont échoué.
     if: ${{ always() && needs.changes.outputs.desktop == 'true' && needs.unit.result == 'success' }}
     steps:
       - uses: actions/checkout@v7
@@ -226,6 +224,7 @@ jobs:
   drive-on-demand-windows:
     name: My Drive on demand (Windows, Cloud Files)
     runs-on: windows-latest
+    timeout-minutes: 30
     needs: [changes, unit]
     if: ${{ always() && needs.changes.outputs.desktop == 'true' && needs.unit.result == 'success' }}
     steps:
@@ -239,6 +238,7 @@ jobs:
   package-macos:
     name: Package (macOS, unsigned) + fuses
     runs-on: macos-latest
+    timeout-minutes: 45
     needs: [changes, unit]
     if: ${{ always() && needs.changes.outputs.desktop == 'true' && needs.unit.result == 'success' }}
     steps:
