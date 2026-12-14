@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.28.5](https://github.com/programisto-labs/internal-portal-desktop/compare/v2.28.4...v2.28.5) (2026-12-14)
+
+
+### Corrections
+
+* **affichage:** passer à Electron 45.7.0 (clignotement sur un écran mis à l'échelle) ([8d1979c](https://github.com/programisto-labs/internal-portal-desktop/commit/8d1979c8271662b9d5d3a8b91fd91f0abfa7453f))
+* **affichage:** passer à Electron 45.7.0 (clignotement sur un écran mis à l'échelle) ([aad55c9](https://github.com/programisto-labs/internal-portal-desktop/commit/aad55c954202e5c438b14fe66c95ee1fd4ad48c8))
+
 ## [2.28.4](https://github.com/programisto-labs/internal-portal-desktop/compare/v2.28.3...v2.28.4) (2026-12-13)
 
 
