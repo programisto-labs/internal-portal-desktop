@@ -2,7 +2,7 @@ name: Electron security watch
 
 # Chaque jour : Lasco embarque-t-il la dernière version de correctif d'une ligne d'Electron encore
 # maintenue ? Sinon (au-delà du délai de docs/security.md), une issue « security » est ouverte ou
-# mise à jour. Les PR de montée viennent de Dependabot (.github/dependabot.yml).
+# mise à jour. Les PR de montée viennent de Renovate (renovate.json).
 on:
   schedule:
     - cron: "17 6 * * *"
