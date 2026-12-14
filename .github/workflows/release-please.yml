@@ -62,7 +62,7 @@ jobs:
           branch="$(jq -er '.headBranchName' <<<"$PR_JSON")"
           echo "Release PR branch: $branch"
           for i in 1 2 3 4 5; do
-            if gh workflow run ci.yml --ref "$branch"; then
+            if gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref "$branch"; then
               echo "Dispatched CI (desktop) on $branch"
               exit 0
             fi
