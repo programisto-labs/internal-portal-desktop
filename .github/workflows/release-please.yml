@@ -6,7 +6,7 @@ name: Release Please (desktop)
 # This workflow does not push commits to main: release-please only updates its own branch
 # (release-please--branches--main--…) and, once that PR is merged, creates the tag and the
 # GitHub release on the commit already on main.
-# Commits under mobile/ do not count: the mobile app has its own tags (mobile-v*).
+# The mobile app lives in programisto-labs/internal-portal-mobile, with its own releases.
 
 on:
   push:
@@ -16,6 +16,7 @@ on:
 permissions:
   contents: write
   pull-requests: write
+  actions: write
   # workflow_dispatch de CI (desktop) : un PR ouvert avec GITHUB_TOKEN ne déclenche pas pull_request.
   actions: write
 
@@ -37,6 +38,18 @@ jobs:
         with:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
+
+      # Pushes and PRs made with the Actions token start no workflow, and main requires "CI OK".
+      - name: Run CI on the release PR
+        if: ${{ steps.release.outputs.pr }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ steps.release.outputs.pr }}
+        run: |
+          set -euo pipefail
+          branch="$(jq -r '.headBranchName' <<< "${PR}")"
+          gh workflow run ci.yml --repo "${GITHUB_REPOSITORY}" --ref "${branch}"
+          echo "CI started on ${branch}"
 
       # The release exists before its installers: hide it (draft) so electron-updater never sees
       # a "latest" release without latest-mac.yml / latest.yml. The publish workflow makes it

@@ -12,7 +12,7 @@ Electron wrapper for the [Lasco web app](https://my.programisto.fr) — macOS, W
 
 **Background, login item, global shortcuts** (macOS, Windows, Linux): closing the main window keeps Lasco in the menu bar / notification area / system tray; « Ouvrir à l’ouverture de session » and editable global shortcuts (⌥⇧L, ⌥⇧Space) are in Réglages > Général. See [docs/background.md](docs/background.md).
 
-Looking for the **mobile app** (iOS & Android)? See [`mobile/`](mobile/README.md).
+Looking for the **mobile app** (iOS & Android)? It lives in [programisto-labs/internal-portal-mobile](https://github.com/programisto-labs/internal-portal-mobile).
 
 **npm package:** `lasco-desktop` · **macOS app:** `Lasco.app` · **preload API (web):** `window.lascoDesktop`
 
@@ -65,7 +65,6 @@ Releases are automated with [release-please](https://github.com/googleapis/relea
 1. Every push to `main` updates one release PR, `chore(release): vX.Y.Z` (`.github/workflows/release-please.yml`).
    The version comes from Conventional Commits since the last release: `feat` → minor, `fix` / `perf` → patch,
    `feat!` or a `BREAKING CHANGE:` footer → major. `docs`, `chore`, `ci`… alone do not trigger a release.
-   Commits under `mobile/` are ignored (the mobile app has its own `mobile-v*` tags).
 2. Merging that PR bumps `package.json` / `package-lock.json`, writes `CHANGELOG.md`, creates the `vX.Y.Z` tag
    and the GitHub release, held as a draft.
 3. The same run calls `.github/workflows/release-auto-update.yml`: macOS (signed and notarized), Windows and Linux
