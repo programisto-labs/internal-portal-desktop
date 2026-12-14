@@ -37,8 +37,11 @@ faille de Chrome, avec en plus l'accès à la coquille du portail et aux opérat
 
 ### Automatisation
 
-- **Dependabot** (`.github/dependabot.yml`) : npm chaque jour, PR groupée `electron` + `electron-updater`,
-  préfixe `fix` (release-please en fait une version de correctif de Lasco à la fusion).
+- **Renovate** (`renovate.json`) : PR groupée `electron` + `electron-updater` dès la publication (aucun délai),
+  préfixe `fix` (release-please en fait une version de correctif de Lasco), fusionnée seule quand « CI OK » passe,
+  majeures comprises (étiquette `major`) ; autres paquets 2 jours après leur publication. Une CI rouge est confiée
+  à Claude Code (`.github/workflows/renovate-autofix.yml`, deux essais, puis étiquette `needs-human`). Une
+  majeure de node-pty n'est jamais fusionnée seule.
 - **CI** (`.github/workflows/ci.yml`, nouvelle) : chaque PR lance `npm run test:unit` et un build macOS
   non signé qui vérifie les fusibles et que l'Electron empaqueté est celui du `package-lock`.
 - **Veille** (`.github/workflows/electron-freshness.yml`) : chaque jour, `scripts/check-electron-freshness.js`
@@ -132,7 +135,7 @@ Electron n'a pas les « HTTPS-Upgrades » de Chrome (couche `chrome/`). Ajouté
 ## 6. Reste à faire
 
 1. Déployer le relais Safe Browsing en production (clé API), puis passer à Web Risk (§ 4).
-2. Passer à Electron 45 (Chromium 156) dans le mois : PR Dependabot à valider avec l'essai manuel du § 1.
+2. Passer à Electron 45 (Chromium 156) dans le mois : PR Renovate à valider avec l'essai manuel du § 1.
 3. Couper `RunAsNode` (binaire dédié au serveur d'autorisation des harnais), activer
    `EnableCookieEncryption` après essai signé, intégrité de l'asar sur Windows (electron-builder 26).
 4. Pages locales sur un protocole `lasco://` (puis couper `GrantFileProtocolExtraPrivileges`), CSP sur

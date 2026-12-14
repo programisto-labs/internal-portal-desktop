@@ -81,7 +81,7 @@ function toMarkdown(a, chromeStable) {
   lines.push('');
   if (a.overdue) {
     lines.push('### En retard sur la politique de sécurité (docs/security.md)', '', ...a.problems.map((p) => `- ${p}`), '');
-    lines.push('Fusionner la PR Dependabot « electron » (ou `npm install -D electron@' + a.latestPatch + '`), puis publier une version de correctif.');
+    lines.push('Fusionner la PR Renovate « Electron » (ou `npm install -D electron@' + a.latestPatch + '`), puis publier une version de correctif.');
   } else {
     lines.push('À jour.');
   }

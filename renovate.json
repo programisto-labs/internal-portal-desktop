@@ -1,0 +1,60 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Montées de version en continu : une PR par groupe, fusionnée seule quand « CI OK » passe. docs/security.md, « Automatisation ».",
+  "extends": ["config:recommended", ":semanticCommitTypeAll(chore)", ":disableDependencyDashboard"],
+  "baseBranchPatterns": ["main"],
+  "timezone": "Europe/Paris",
+  "labels": ["dependencies"],
+  "prConcurrentLimit": 20,
+  "prHourlyLimit": 0,
+  "minimumReleaseAge": "2 days",
+  "internalChecksFilter": "strict",
+  "automerge": true,
+  "automergeType": "pr",
+  "platformAutomerge": true,
+  "rangeStrategy": "bump",
+  "lockFileMaintenance": {
+    "enabled": true,
+    "schedule": ["before 6am on monday"],
+    "automerge": true
+  },
+  "packageRules": [
+    {
+      "matchUpdateTypes": ["major"],
+      "addLabels": ["major"]
+    },
+    {
+      "description": "Electron (et donc Chromium) : correctifs de sécurité sans délai, préfixe fix (release-please en fait une version de correctif de Lasco).",
+      "matchPackageNames": ["electron", "electron-updater"],
+      "groupName": "Electron",
+      "semanticCommitType": "fix",
+      "minimumReleaseAge": "0 days"
+    },
+    {
+      "matchPackageNames": ["electron-builder", "@electron/**"],
+      "groupName": "Outils de build Electron"
+    },
+    {
+      "matchPackageNames": ["@ghostery/**"],
+      "groupName": "Bloqueur de pubs"
+    },
+    {
+      "description": "node-pty suit l'ABI d'Electron : une majeure demande un essai du terminal de Lasco Code.",
+      "matchPackageNames": ["node-pty"],
+      "matchUpdateTypes": ["major"],
+      "automerge": false,
+      "addLabels": ["needs-human"]
+    },
+    {
+      "description": "Node des workflows : lignes paires (LTS) seulement.",
+      "matchDepNames": ["node"],
+      "groupName": "Node.js",
+      "allowedVersions": "/^v?\\d*[02468]\\./"
+    },
+    {
+      "matchManagers": ["github-actions"],
+      "groupName": "GitHub Actions",
+      "schedule": ["before 6am on monday"]
+    }
+  ]
+}
