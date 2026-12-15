@@ -273,6 +273,10 @@ jobs:
     needs: [changes, unit, drive-on-demand-linux, drive-on-demand-windows, package-macos]
     if: always()
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # Statut « CI OK » reporté sur le commit après un passage workflow_dispatch (voir la dernière étape).
+      statuses: write
     timeout-minutes: 5
     steps:
       - name: Require the relevant CI jobs
@@ -342,3 +346,20 @@ jobs:
             exit 1
           fi
           exit "$fail"
+
+      # Une PR ouverte avec GITHUB_TOKEN (release-please, portal-front-release) n'a pas de passage
+      # pull_request utilisable : il attend l'approbation d'un mainteneur. Les workflows lancent donc
+      # cette CI en workflow_dispatch, mais le check « CI OK » d'un tel passage n'est pas rattaché à la
+      # PR et la règle de main l'ignore (#199, #200, #201, #203, #206, #208 débloquées à la main).
+      # Une fois la CI verte, on reporte le résultat en statut « CI OK » sur le commit (créé par l'app
+      # GitHub Actions, celle qu'exige la règle) : la PR le prend en compte et l'auto-merge part.
+      - name: Report CI OK as a commit status (workflow_dispatch)
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api -X POST "repos/${GITHUB_REPOSITORY}/statuses/${GITHUB_SHA}" \
+            -f state=success -f context="CI OK" \
+            -f description="CI (desktop) verte sur ce commit (workflow_dispatch)" \
+            -f target_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" >/dev/null
+          echo "Statut CI OK reporté sur ${GITHUB_SHA}"
