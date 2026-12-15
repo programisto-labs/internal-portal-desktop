@@ -1,0 +1,82 @@
+'use strict';
+
+/**
+ * Fenêtre d'appel du portail (appel avec un agent ou un membre), comme la fenêtre flottante de Google Meet :
+ * le portail l'ouvre par `window.open('', AGENT_CALL_FRAME_NAME)` (bouton « Fenêtre flottante », ou chat masqué
+ * pendant l'appel) et y dessine l'appel lui-même (même origine, même JavaScript, portail React).
+ *
+ * Desktop n'ouvre que ce nom de cadre, et seulement sur une page vide : sans cadre, toujours au premier plan (même
+ * au-dessus d'une app en plein écran), en bas à droite de l'écran de la fenêtre principale, fermée avec elle.
+ * Electron n'a pas Document Picture-in-Picture : c'est cette fenêtre qui en tient lieu (docs/agent-call-window.md).
+ */
+
+const AGENT_CALL_FRAME_NAME = 'lasco-agent-call';
+const SIZE = { width: 360, height: 560 };
+const MIN = { width: 220, height: 140 };
+const MARGIN = 24;
+
+function isCallWindowRequest({ url, frameName }) {
+  return frameName === AGENT_CALL_FRAME_NAME && (!url || url === 'about:blank');
+}
+
+/** Coin bas droit de la zone de travail de l'écran de la fenêtre principale. */
+function callWindowBounds(screen, parentBounds) {
+  const display = parentBounds ? screen.getDisplayMatching(parentBounds) : screen.getPrimaryDisplay();
+  const area = display.workArea;
+  return {
+    width: SIZE.width,
+    height: SIZE.height,
+    x: Math.round(area.x + area.width - SIZE.width - MARGIN),
+    y: Math.round(area.y + area.height - SIZE.height - MARGIN),
+  };
+}
+
+/** Options de la fenêtre (réponse de `setWindowOpenHandler`). */
+function callWindowOptions(screen, parentBounds) {
+  return {
+    ...callWindowBounds(screen, parentBounds),
+    minWidth: MIN.width,
+    minHeight: MIN.height,
+    frame: false,
+    titleBarStyle: 'hidden',
+    resizable: true,
+    movable: true,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    alwaysOnTop: true,
+    skipTaskbar: true,
+    hasShadow: true,
+    roundedCorners: true,
+    backgroundColor: '#0b0b0f',
+    show: true,
+  };
+}
+
+/**
+ * Branche la fenêtre d'appel sur la fenêtre principale : seul ce nom de cadre est autorisé (le reste suit le
+ * gestionnaire habituel), niveau « flottant » sur tous les bureaux, fermée avec la fenêtre principale.
+ */
+function wireCallWindow(win, screen) {
+  win.webContents.on('did-create-window', (child, details) => {
+    if (details.frameName !== AGENT_CALL_FRAME_NAME) return;
+    child.setAlwaysOnTop(true, 'floating');
+    if (typeof child.setVisibleOnAllWorkspaces === 'function') {
+      child.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+    }
+    child.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    // Jamais de navigation : la fenêtre ne montre que ce que le portail y dessine.
+    child.webContents.on('will-navigate', (event) => event.preventDefault());
+    const closeChild = () => {
+      if (!child.isDestroyed()) child.destroy();
+    };
+    win.once('closed', closeChild);
+    child.once('closed', () => win.removeListener('closed', closeChild));
+  });
+  return (details) =>
+    isCallWindowRequest(details)
+      ? { action: 'allow', overrideBrowserWindowOptions: callWindowOptions(screen, win.isDestroyed() ? null : win.getBounds()) }
+      : null;
+}
+
+module.exports = { AGENT_CALL_FRAME_NAME, isCallWindowRequest, callWindowBounds, callWindowOptions, wireCallWindow };

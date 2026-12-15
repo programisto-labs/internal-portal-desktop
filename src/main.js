@@ -1,4 +1,5 @@
 const { app, BrowserWindow, WebContentsView, clipboard, ipcMain, nativeImage, nativeTheme, dialog, shell, Menu, Notification, screen, Tray, globalShortcut, session, systemPreferences, net, safeStorage } = require('electron');
+const { wireCallWindow } = require('./agent-call/call-window');
 const bundledFront = require('./bundled-front');
 // app:// must be privileged before ready. The handler is installed once the bundle is accepted.
 bundledFront.registerPrivilegedScheme();
@@ -2630,7 +2631,12 @@ function createWindow({
     loadMainPortalUrl(win, initialUrl);
   }
 
-  win.webContents.setWindowOpenHandler(({ url }) => {
+  // Fenêtre d'appel du portail (docs/agent-call-window.md) : seul cas où une fenêtre s'ouvre depuis la coquille.
+  const callWindowOpen = !VM_MODE && role !== 'private' ? wireCallWindow(win, screen) : () => null;
+  win.webContents.setWindowOpenHandler((details) => {
+    const callWindow = callWindowOpen(details);
+    if (callWindow) return callWindow;
+    const { url } = details;
     if (VM_MODE) {
       openExternalAsBrowserTab(url, win);
       return { action: 'deny' };

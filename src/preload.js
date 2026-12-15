@@ -617,6 +617,13 @@ const desktopBridge = {
       start: (payload) => ipcRenderer.invoke('exam-mode-start', payload),
     }),
   }),
+  /**
+   * Fenêtre d'appel (docs/agent-call-window.md) : `window.open('', frameName)` ouvre une fenêtre sans cadre,
+   * toujours au premier plan, où le portail dessine l'appel (Electron n'a pas Document Picture-in-Picture).
+   */
+  ...(exposePortalBridges && !vmMode && {
+    callWindow: { supported: true, frameName: 'lasco-agent-call' },
+  }),
   /** Navigation privée (docs/private-browsing.md) : menu ☰ du navigateur du portail. */
   ...(exposePortalBridges && !vmMode && {
     privateBrowsing: { openWindow: () => ipcRenderer.invoke('private-window-open') },

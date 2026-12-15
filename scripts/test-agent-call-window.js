@@ -1,0 +1,51 @@
+'use strict';
+
+const { describe, it } = require('node:test');
+const assert = require('node:assert/strict');
+const { EventEmitter } = require('node:events');
+const { AGENT_CALL_FRAME_NAME, isCallWindowRequest, callWindowBounds, wireCallWindow } = require('../src/agent-call/call-window');
+
+const screen = {
+  getDisplayMatching: () => ({ workArea: { x: 0, y: 25, width: 1440, height: 875 } }),
+  getPrimaryDisplay: () => ({ workArea: { x: 0, y: 0, width: 1000, height: 800 } }),
+};
+
+describe('fenêtre d’appel du portail', () => {
+  it('seulement le cadre de l’appel, sur une page vide', () => {
+    assert.equal(isCallWindowRequest({ url: 'about:blank', frameName: AGENT_CALL_FRAME_NAME }), true);
+    assert.equal(isCallWindowRequest({ url: '', frameName: AGENT_CALL_FRAME_NAME }), true);
+    assert.equal(isCallWindowRequest({ url: 'https://evil.test', frameName: AGENT_CALL_FRAME_NAME }), false);
+    assert.equal(isCallWindowRequest({ url: 'about:blank', frameName: '' }), false);
+  });
+
+  it('en bas à droite de l’écran de la fenêtre principale', () => {
+    assert.deepEqual(callWindowBounds(screen, { x: 10, y: 10, width: 800, height: 600 }), { width: 360, height: 560, x: 1056, y: 316 });
+  });
+
+  it('autorise sans cadre et au premier plan, refuse le reste, ferme avec la fenêtre principale', () => {
+    const win = new EventEmitter();
+    win.webContents = new EventEmitter();
+    win.isDestroyed = () => false;
+    win.getBounds = () => ({ x: 0, y: 0, width: 800, height: 600 });
+    const open = wireCallWindow(win, screen);
+    const allowed = open({ url: 'about:blank', frameName: AGENT_CALL_FRAME_NAME });
+    assert.equal(allowed.action, 'allow');
+    assert.equal(allowed.overrideBrowserWindowOptions.frame, false);
+    assert.equal(allowed.overrideBrowserWindowOptions.alwaysOnTop, true);
+    assert.equal(open({ url: 'https://site.test', frameName: '' }), null);
+
+    const calls = [];
+    const child = new EventEmitter();
+    child.webContents = new EventEmitter();
+    child.webContents.setWindowOpenHandler = (handler) => calls.push(['open', handler().action]);
+    child.setAlwaysOnTop = (flag, level) => calls.push(['top', flag, level]);
+    child.setVisibleOnAllWorkspaces = (flag) => calls.push(['all', flag]);
+    let destroyed = false;
+    child.isDestroyed = () => destroyed;
+    child.destroy = () => { destroyed = true; };
+    win.webContents.emit('did-create-window', child, { frameName: AGENT_CALL_FRAME_NAME });
+    assert.deepEqual(calls, [['top', true, 'floating'], ['all', true], ['open', 'deny']]);
+    win.emit('closed');
+    assert.equal(destroyed, true);
+  });
+});
