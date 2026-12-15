@@ -34,6 +34,8 @@ permissions:
   pull-requests: write
   # workflow_dispatch de CI (desktop) : la PR ouverte avec GITHUB_TOKEN ne déclenche pas pull_request.
   actions: write
+  # Statut « CI OK » reporté sur le commit de la PR (voir mark_ci_ok).
+  statuses: write
 
 concurrency:
   group: portal-front-release
@@ -204,6 +206,20 @@ jobs:
             return 1
           }
 
+          # Le « CI OK » d'un passage workflow_dispatch n'est pas rattaché à la PR : la règle de main
+          # l'ignore et l'auto-merge reste bloqué (#199, #200, #203 mergées à la main). Le passage
+          # pull_request de la PR attend une approbation (PR ouverte par GITHUB_TOKEN). Une fois la vraie
+          # CI verte sur ce commit, on reporte son résultat en statut « CI OK » (créé par l'app GitHub
+          # Actions, celle qu'exige la règle), que la PR prend en compte.
+          mark_ci_ok() {
+            local sha="$1"
+            gh api -X POST "repos/${GITHUB_REPOSITORY}/statuses/${sha}" \
+              -f state=success -f context="CI OK" \
+              -f description="CI (desktop) verte sur ce commit (workflow_dispatch)" \
+              -f target_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" >/dev/null
+            echo "Statut CI OK reporté sur $sha"
+          }
+
           dispatch_ci
           sha="$(git rev-parse HEAD)"
           wait_ci_ok "$sha"
@@ -218,6 +234,7 @@ jobs:
             dispatch_ci
             wait_ci_ok "$sha"
           fi
+          mark_ci_ok "$sha"
 
           # --auto : si le ruleset exige encore quelque chose, GitHub fusionne quand c'est vert.
           # « CI OK » l'est déjà. Pas de --admin : Actions ne peut pas contourner le ruleset.
