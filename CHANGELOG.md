@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.30.0](https://github.com/programisto-labs/internal-portal-desktop/compare/v2.29.2...v2.30.0) (2026-12-15)
+
+
+### Nouveautés
+
+* **appel:** fenêtre d'appel du portail, au premier plan (en place du PiP) ([#207](https://github.com/programisto-labs/internal-portal-desktop/issues/207)) ([d9286ab](https://github.com/programisto-labs/internal-portal-desktop/commit/d9286aba5ec1dc4eb1346f090a0beaa581e9f49c))
+
 ## [2.29.2](https://github.com/programisto-labs/internal-portal-desktop/compare/v2.29.1...v2.29.2) (2026-12-15)
 
 
