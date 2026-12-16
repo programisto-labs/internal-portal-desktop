@@ -27,3 +27,9 @@ fenêtre à lui.
   quand la colonne de l'appel se rouvre ou à la fin de l'appel.
 
 Test : `scripts/test-agent-call-window.js`.
+
+## Caméra et partage d'écran
+
+La fenêtre d'appel est dans la session du portail (`persist:portal`) : caméra, micro (`docs/microphone.md`)
+et partage d'écran (`docs/screen-sharing.md`, section « Portail ») y sont permis comme dans la fenêtre
+principale. Son URL est `about:blank` : c'est l'origine du cadre (celle du portail qui l'a ouverte) qui décide.

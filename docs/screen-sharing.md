@@ -1,7 +1,8 @@
-# Partage d'écran des onglets web
+# Partage d'écran (onglets web et appels du portail)
 
 Meet, Teams, Zoom web… : `navigator.mediaDevices.getDisplayMedia()` marche dans les onglets web de Lasco
-Desktop, comme dans Chrome. Code : `src/browser-tabs/screen-share.js` (session),
+Desktop, comme dans Chrome. Les appels entre membres du portail (LiveKit, `setScreenShareEnabled`) aussi :
+voir « Portail » plus bas. Code : `src/browser-tabs/screen-share.js` (session),
 `screen-share-rules.js` (règles pures), `screen-share-picker.*` (sélecteur de Lasco).
 
 ## Déroulé
@@ -30,6 +31,20 @@ Desktop, comme dans Chrome. Code : `src/browser-tabs/screen-share.js` (session),
 
 L'onglet compte comme « en appel » (`mediaCapturingWebContents`) : jamais mis en veille, icône verte,
 incrustation automatique comme un appel (`docs/picture-in-picture.md`).
+
+## Portail (appels entre membres)
+
+Session `persist:portal` : fenêtre principale et fenêtre d'appel (`docs/agent-call-window.md`, même session).
+Même sélecteur et mêmes règles que les onglets web (`installScreenShare` dans `main.js`,
+`installPortalScreenShare`), avec en plus :
+
+- page du portail seulement (`isPortalNavigationUrl`) : autorisation `display-capture`
+  (`media-permissions.js`) et choix de la source (`allowRequest`) ; tout autre site est refusé ;
+- jamais depuis la fenêtre d'examen (`docs/exam-mode.md`) ;
+- le sélecteur de Lasco (Windows, Linux, macOS ancien) s'ouvre au-dessus de la fenêtre qui demande
+  (la fenêtre d'appel flotte au-dessus de la fenêtre principale).
+
+Caméra et micro du portail : `docs/microphone.md`.
 
 ## Pas encore
 
