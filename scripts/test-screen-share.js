@@ -93,6 +93,53 @@ describe('partage d’écran : gestionnaire de session', () => {
   });
 });
 
+describe('partage d’écran : session du portail (appels entre membres)', () => {
+  function fakeSession() {
+    const s = {};
+    s.setDisplayMediaRequestHandler = (handler, opts) => {
+      s.handler = handler;
+      s.opts = opts;
+    };
+    return s;
+  }
+  const call = (s, request) => new Promise((resolve) => s.handler(request, resolve));
+  const isPortalOrigin = (origin) => {
+    try {
+      return new URL(origin).hostname === 'app.lascoapp.com';
+    } catch (_) {
+      return false;
+    }
+  };
+
+  it('page du portail seulement, toujours avec un geste ; la règle en plus ne fait jamais planter', async () => {
+    const s = fakeSession();
+    let picked = 0;
+    installScreenShare(s, {
+      platform: 'win32',
+      allowRequest: (request) => isPortalOrigin(request.securityOrigin),
+      pickSource: async () => {
+        picked += 1;
+        return { id: 'screen:1:0', kind: 'screen' };
+      },
+      findSource: async (id) => ({ id }),
+    });
+    const portal = { securityOrigin: 'https://app.lascoapp.com' };
+    assert.deepEqual(await call(s, req(portal)), { video: { id: 'screen:1:0' } });
+    assert.equal(await call(s, req({ ...portal, userGesture: false })), null);
+    assert.equal(await call(s, req({ securityOrigin: 'https://meet.google.com' })), null);
+    assert.equal(picked, 1);
+
+    const throwing = fakeSession();
+    installScreenShare(throwing, {
+      platform: 'win32',
+      allowRequest: () => { throw new Error('boom'); },
+      pickSource: async () => ({ id: 'screen:1:0', kind: 'screen' }),
+      findSource: async (id) => ({ id }),
+    });
+    assert.equal(await call(throwing, req(portal)), null);
+  });
+});
+
 describe('autorisations des sites : display-capture', () => {
   const tab = (url) => ({ id: 7, isDestroyed: () => false, getURL: () => url });
   const request = (handlers, wc, permission) => new Promise((resolve) => handlers.request(wc, permission, resolve, {}));

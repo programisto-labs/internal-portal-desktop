@@ -1,9 +1,11 @@
-const { app, BrowserWindow, WebContentsView, clipboard, ipcMain, nativeImage, nativeTheme, dialog, shell, Menu, Notification, screen, Tray, globalShortcut, session, systemPreferences, net, safeStorage } = require('electron');
+const { app, BrowserWindow, WebContentsView, webContents, clipboard, ipcMain, nativeImage, nativeTheme, dialog, shell, Menu, Notification, screen, Tray, globalShortcut, session, systemPreferences, net, safeStorage } = require('electron');
 const { wireCallWindow, registerCallWindowIpc } = require('./agent-call/call-window');
 const bundledFront = require('./bundled-front');
 // app:// must be privileged before ready. The handler is installed once the bundle is accepted.
 bundledFront.registerPrivilegedScheme();
 const { installPortalMediaPermissions } = require('./media-permissions');
+const { installScreenShare } = require('./browser-tabs/screen-share');
+const { openScreenSharePicker, findScreenShareSource } = require('./browser-tabs/screen-share-picker');
 const { configurePlatformPasskeys } = require('./passkeys');
 const fs = require('fs');
 const path = require('path');
@@ -1434,6 +1436,46 @@ function setIconSafe(winOrDock, iconPath) {
   } catch (_) {
     // ignore icon errors (e.g. missing file in packaged app)
   }
+}
+
+/**
+ * Partage d'écran des appels du portail (fenêtre principale et fenêtre d'appel, même session) : même sélecteur
+ * et mêmes règles que les onglets web, pour une page du portail seulement (docs/screen-sharing.md).
+ */
+function installPortalScreenShare(isExamContents) {
+  const portalSession = session.fromPartition('persist:portal');
+  const contentsOf = (request) => {
+    try {
+      return request && request.frame ? webContents.fromFrame(request.frame) : null;
+    } catch (_) {
+      return null;
+    }
+  };
+  installScreenShare(portalSession, {
+    allowRequest: (request) => {
+      if (!isPortalNavigationUrl(request.securityOrigin)) return false;
+      const wc = contentsOf(request);
+      return !(wc && isExamContents(wc));
+    },
+    pickSource: (request) => {
+      const wc = contentsOf(request);
+      // Sélecteur au-dessus de la fenêtre qui demande (la fenêtre d'appel flotte au-dessus de la principale).
+      const owner = wc ? BrowserWindow.fromWebContents(wc) : null;
+      let site = '';
+      try {
+        site = new URL(request.securityOrigin).host;
+      } catch (_) {
+        site = '';
+      }
+      return openScreenSharePicker({
+        site,
+        audioAvailable: process.platform === 'win32' && Boolean(request.audioRequested),
+        parentWindow: owner && !owner.isDestroyed() ? owner : mainWindowRef,
+        locale: app.getLocale(),
+      });
+    },
+    findSource: findScreenShareSource,
+  });
 }
 
 /** URLs that should load inside the app (same logic as window open allowlist). */
@@ -4740,11 +4782,15 @@ if (!app.requestSingleInstanceLock()) {
     );
     if (coldDeepLink) handleLascoDeepLink(coldDeepLink);
 
-    // Micro de la voix des agents : portail seulement, audio seulement (voir media-permissions.js).
+    // Micro, caméra et partage d'écran (voix des agents, appels entre membres) : pages du portail seulement,
+    // jamais le partage d'écran depuis la fenêtre d'examen (voir media-permissions.js, docs/screen-sharing.md).
+    const isExamContents = (wc) => Boolean(examModeController && examModeController.isExamWebContents(wc));
     installPortalMediaPermissions(session.fromPartition('persist:portal'), {
       isPortalUrl: isPortalNavigationUrl,
       systemPreferences,
+      refuseDisplayCapture: isExamContents,
     });
+    installPortalScreenShare(isExamContents);
     // Téléchargements : pages web des onglets et pages du portail (exports CSV, PDF…).
     getBrowserProfileRegistry().attachOnce(session.fromPartition(BROWSER_PARTITION), {
       profileId: 'default',

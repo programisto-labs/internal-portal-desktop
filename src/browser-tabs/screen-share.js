@@ -1,7 +1,8 @@
 'use strict';
 
 /**
- * Partage d'écran des onglets web (docs/screen-sharing.md) : `getDisplayMedia()` de Meet, Teams, Zoom web…
+ * Partage d'écran (docs/screen-sharing.md) : `getDisplayMedia()` de Meet, Teams, Zoom web… dans les onglets
+ * web, et des appels du portail Lasco (LiveKit, `persist:portal`, pages du portail seulement : `allowRequest`).
  *
  * - Autorisation : Electron 45 envoie la demande au gestionnaire des permissions sous `display-capture`.
  *   Comme Chrome, elle n'est jamais retenue : le choix de l'écran ou de la fenêtre EST le consentement,
@@ -14,14 +15,15 @@
 const { canShareDisplay, pickedStreams } = require('./screen-share-rules');
 
 /**
- * @param {import('electron').Session} targetSession session des onglets web
+ * @param {import('electron').Session} targetSession session des onglets web ou du portail
  * @param {object} deps
  * @param {(request: object) => Promise<{ id: string, kind: 'screen' | 'window', audio?: boolean } | null>} deps.pickSource
  * @param {(id: string) => object | null} deps.findSource source desktopCapturer par identifiant
  * @param {string} [deps.platform]
  * @param {(webContents: import('electron').WebContents) => void} [deps.onCaptureStarted]
+ * @param {(request: object) => boolean} [deps.allowRequest] règle en plus (portail : pages du portail seulement)
  */
-function installScreenShare(targetSession, { pickSource, findSource, platform = process.platform, onCaptureStarted, log = console }) {
+function installScreenShare(targetSession, { pickSource, findSource, platform = process.platform, onCaptureStarted, allowRequest, log = console }) {
   if (!targetSession || typeof targetSession.setDisplayMediaRequestHandler !== 'function') return false;
   const handler = (request, callback) => {
     let answered = false;
@@ -35,7 +37,15 @@ function installScreenShare(targetSession, { pickSource, findSource, platform = 
         log.warn('[screen-share] callback failed:', error && error.message ? error.message : error);
       }
     };
-    if (!canShareDisplay(request)) {
+    let allowed = canShareDisplay(request);
+    if (allowed && typeof allowRequest === 'function') {
+      try {
+        allowed = Boolean(allowRequest(request));
+      } catch (_) {
+        allowed = false;
+      }
+    }
+    if (!allowed) {
       answer(null);
       return;
     }
