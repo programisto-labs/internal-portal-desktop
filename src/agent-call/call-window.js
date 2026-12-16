@@ -40,6 +40,12 @@ function callWindowBounds(screen, parentBounds) {
  * panel ») : comme le PiP de Meet, la fenêtre flotte sur tous les bureaux et au-dessus des apps en plein écran, et
  * un clic dessus n'active pas Lasco (la fenêtre principale ne passe pas devant l'app utilisée). Créée cachée puis
  * montrée sans prendre le focus (`showInactive`).
+ *
+ * `maximizable: true` : le double clic sur le bandeau du haut (zone `-webkit-app-region: drag` du portail) et le
+ * bouton vert agrandissent la fenêtre à la zone de travail de son écran, puis la remettent à sa taille et sa place
+ * d'avant. C'est le geste natif de macOS (réglage « double-clic sur la barre de titre »), sans code ici : une zone
+ * `drag` ne reçoit pas les clics dans la page. `fullscreenable: false` : le bouton vert zoome, jamais de plein
+ * écran natif (un espace à part). Sous Windows, la zone `drag` vaut barre de titre : même double clic.
  */
 function callWindowOptions(screen, parentBounds, platform = process.platform) {
   return {
@@ -52,7 +58,7 @@ function callWindowOptions(screen, parentBounds, platform = process.platform) {
     resizable: true,
     movable: true,
     minimizable: false,
-    maximizable: false,
+    maximizable: true,
     fullscreenable: false,
     alwaysOnTop: true,
     skipTaskbar: true,

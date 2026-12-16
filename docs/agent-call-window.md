@@ -23,6 +23,18 @@ fenêtre à lui.
 - Fenêtre : sans cadre (la scène de l'appel sert de poignée : `-webkit-app-region: drag`), redimensionnable,
   toujours au premier plan (niveau `floating`, sur tous les bureaux et au-dessus d'une app en plein écran),
   360 × 560 en bas à droite de l'écran de la fenêtre principale, absente de la barre des tâches.
+- Agrandir : un double clic sur le bandeau du haut (la zone `drag`) agrandit la fenêtre à la zone de travail de son
+  écran, un second la remet à sa taille et sa place d'avant ; le bouton vert fait de même (macOS). C'est le geste
+  natif du système (`maximizable: true`, réglage macOS « double-clic sur la barre de titre »), sans code côté
+  Desktop ni côté portail : une zone `drag` ne reçoit pas les clics dans la page, le portail n'a pas de `dblclick`
+  à écouter. Jamais de plein écran natif (`fullscreenable: false` : le bouton vert zoome) ; agrandie, la fenêtre
+  reste un panneau flottant sur tous les bureaux et n'active pas Lasco. Windows : la zone `drag` vaut barre de
+  titre, le double clic agrandit aussi ; Linux : selon le gestionnaire de fenêtres.
+- Boutons de fenêtre (macOS) : à leur place par défaut, en haut à gauche (de 6 à 62 px). Le portail laisse 76 px
+  (4.75rem) libres à gauche de son bandeau pour eux ; si leur position est un jour fixée (`trafficLightPosition`),
+  elle doit rester dans cette marge.
+- Le portail dessine à la taille de la fenêtre (`100%` de haut) : le contenu suit un redimensionnement ou un
+  agrandissement, rien n'est coupé en bas.
 - C'est une fenêtre de plus : la fenêtre principale ne change ni de taille, ni de place, ni d'espace, et Lasco
   reste dans le Dock (`setVisibleOnAllWorkspaces` avec `skipTransformProcessType` ; sans lui, Electron passe l'app
   en « accessoire » et macOS masque la fenêtre principale).
