@@ -79,7 +79,10 @@ function wireCallWindow(win, screen) {
     if (details.frameName !== AGENT_CALL_FRAME_NAME) return;
     child.setAlwaysOnTop(true, 'floating');
     if (typeof child.setVisibleOnAllWorkspaces === 'function') {
-      child.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+      // skipTransformProcessType : sans lui, Electron fait passer Lasco en app « accessoire » (sans Dock) le temps
+      // de l'appel ; macOS masque alors ses fenêtres et la fenêtre principale en plein écran quitte son espace :
+      // la fenêtre d'appel semble avoir remplacé Lasco, alors qu'elle doit s'ajouter à côté.
+      child.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
     }
     child.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     // Jamais de navigation : la fenêtre ne montre que ce que le portail y dessine.

@@ -45,14 +45,14 @@ describe('fenêtre d’appel du portail', () => {
     child.webContents = new EventEmitter();
     child.webContents.setWindowOpenHandler = (handler) => calls.push(['open', handler().action]);
     child.setAlwaysOnTop = (flag, level) => calls.push(['top', flag, level]);
-    child.setVisibleOnAllWorkspaces = (flag) => calls.push(['all', flag]);
+    child.setVisibleOnAllWorkspaces = (flag, options) => calls.push(['all', flag, options.skipTransformProcessType]);
     child.isVisible = () => false;
     child.showInactive = () => calls.push(['showInactive']);
     let destroyed = false;
     child.isDestroyed = () => destroyed;
     child.destroy = () => { destroyed = true; };
     win.webContents.emit('did-create-window', child, { frameName: AGENT_CALL_FRAME_NAME });
-    assert.deepEqual(calls, [['top', true, 'floating'], ['all', true], ['open', 'deny'], ['showInactive']]);
+    assert.deepEqual(calls, [['top', true, 'floating'], ['all', true, true], ['open', 'deny'], ['showInactive']]);
     win.emit('closed');
     assert.equal(destroyed, true);
   });
