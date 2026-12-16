@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.31.5](https://github.com/programisto-labs/internal-portal-desktop/compare/v2.31.4...v2.31.5) (2026-12-16)
+
+
+### Corrections
+
+* **appel:** la fenêtre d'appel ne masque plus la fenêtre principale ([#218](https://github.com/programisto-labs/internal-portal-desktop/issues/218)) ([8e5065d](https://github.com/programisto-labs/internal-portal-desktop/commit/8e5065d81589d63c66e74ff8ac1f4b8b5bb404ac))
+
 ## [2.31.4](https://github.com/programisto-labs/internal-portal-desktop/compare/v2.31.3...v2.31.4) (2026-12-16)
 
 
