@@ -775,7 +775,23 @@ function createBrowserTabManager({
       },
     });
     view.setBackgroundColor('#ffffff');
-    view.webContents.setWindowOpenHandler(({ url }) => {
+    view.webContents.setWindowOpenHandler(({ url, disposition }) => {
+      const safe = sanitizeBrowserUrl(url);
+      const blankPopup = !url || url === 'about:blank';
+      if (adoptPopups && (safe || blankPopup)) {
+        // Connexion d'une extension (« Continue with Google » de ChatGPT) : `window.open` doit
+        // renvoyer une vraie fenêtre (`opener`, `postMessage`, `window.close()`), sinon l'extension
+        // reçoit `null` et échoue. Même adoption en onglet que les pages web (docs/popups.md).
+        return {
+          action: 'allow',
+          overrideBrowserWindowOptions: { webPreferences: browserTabWebPreferences() },
+          createWindow: (options) => adoptPopup(options, {
+            url: safe || 'about:blank',
+            openerTabId: activeTabId || undefined,
+            disposition,
+          }),
+        };
+      }
       openExtensionTab({ url, active: true });
       return { action: 'deny' };
     });
