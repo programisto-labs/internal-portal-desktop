@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.31.3](https://github.com/programisto-labs/internal-portal-desktop/compare/v2.31.2...v2.31.3) (2026-12-16)
+
+
+### Corrections
+
+* **appel:** caméra et partage d'écran du portail dans Lasco Desktop ([#214](https://github.com/programisto-labs/internal-portal-desktop/issues/214)) ([ff344b2](https://github.com/programisto-labs/internal-portal-desktop/commit/ff344b2f9e83b1f087c9532b0bc6831855465e74))
+
 ## [2.31.2](https://github.com/programisto-labs/internal-portal-desktop/compare/v2.31.1...v2.31.2) (2026-12-16)
 
 
