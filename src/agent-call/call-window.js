@@ -31,9 +31,15 @@ function callWindowBounds(screen, parentBounds) {
   };
 }
 
-/** Options de la fenêtre (réponse de `setWindowOpenHandler`). */
-function callWindowOptions(screen, parentBounds) {
+/**
+ * Options de la fenêtre (réponse de `setWindowOpenHandler`). Sur macOS, type `panel` (masque « non-activating
+ * panel ») : comme le PiP de Meet, la fenêtre flotte sur tous les bureaux et au-dessus des apps en plein écran, et
+ * un clic dessus n'active pas Lasco (la fenêtre principale ne passe pas devant l'app utilisée). Créée cachée puis
+ * montrée sans prendre le focus (`showInactive`).
+ */
+function callWindowOptions(screen, parentBounds, platform = process.platform) {
   return {
+    ...(platform === 'darwin' ? { type: 'panel' } : {}),
     ...callWindowBounds(screen, parentBounds),
     minWidth: MIN.width,
     minHeight: MIN.height,
@@ -49,7 +55,7 @@ function callWindowOptions(screen, parentBounds) {
     hasShadow: true,
     roundedCorners: true,
     backgroundColor: '#0b0b0f',
-    show: true,
+    show: false,
   };
 }
 
@@ -67,6 +73,8 @@ function wireCallWindow(win, screen) {
     child.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     // Jamais de navigation : la fenêtre ne montre que ce que le portail y dessine.
     child.webContents.on('will-navigate', (event) => event.preventDefault());
+    // Montrée sans activer Lasco : la personne reste dans l'app qu'elle utilisait.
+    if (!child.isDestroyed() && !child.isVisible()) child.showInactive();
     const closeChild = () => {
       if (!child.isDestroyed()) child.destroy();
     };
@@ -75,7 +83,10 @@ function wireCallWindow(win, screen) {
   });
   return (details) =>
     isCallWindowRequest(details)
-      ? { action: 'allow', overrideBrowserWindowOptions: callWindowOptions(screen, win.isDestroyed() ? null : win.getBounds()) }
+      ? {
+          action: 'allow',
+          overrideBrowserWindowOptions: callWindowOptions(screen, win.isDestroyed() ? null : win.getBounds()),
+        }
       : null;
 }
 
