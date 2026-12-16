@@ -23,11 +23,17 @@ describe('fenêtre d’appel du portail', () => {
   });
 
   it('autorise sans cadre et au premier plan, refuse le reste, ferme avec la fenêtre principale', () => {
+    const calls = [];
     const win = new EventEmitter();
     win.webContents = new EventEmitter();
+    win.webContents.isDestroyed = () => false;
+    win.webContents.send = (channel, payload) => calls.push(['send', channel, payload.focused]);
     win.isDestroyed = () => false;
     win.getBounds = () => ({ x: 0, y: 0, width: 800, height: 600 });
     const open = wireCallWindow(win, screen);
+    win.emit('blur');
+    win.emit('focus');
+    assert.deepEqual(calls.splice(0), [['send', 'call-window-host-focus', false], ['send', 'call-window-host-focus', true]]);
     const allowed = open({ url: 'about:blank', frameName: AGENT_CALL_FRAME_NAME });
     assert.equal(allowed.action, 'allow');
     assert.equal(allowed.overrideBrowserWindowOptions.frame, false);
@@ -35,7 +41,6 @@ describe('fenêtre d’appel du portail', () => {
     assert.equal(allowed.overrideBrowserWindowOptions.show, false);
     assert.equal(open({ url: 'https://site.test', frameName: '' }), null);
 
-    const calls = [];
     const child = new EventEmitter();
     child.webContents = new EventEmitter();
     child.webContents.setWindowOpenHandler = (handler) => calls.push(['open', handler().action]);

@@ -1,5 +1,5 @@
 const { app, BrowserWindow, WebContentsView, clipboard, ipcMain, nativeImage, nativeTheme, dialog, shell, Menu, Notification, screen, Tray, globalShortcut, session, systemPreferences, net, safeStorage } = require('electron');
-const { wireCallWindow } = require('./agent-call/call-window');
+const { wireCallWindow, registerCallWindowIpc } = require('./agent-call/call-window');
 const bundledFront = require('./bundled-front');
 // app:// must be privileged before ready. The handler is installed once the bundle is accepted.
 bundledFront.registerPrivilegedScheme();
@@ -2983,6 +2983,7 @@ function setupTray() {
 }
 
 function registerWindowIPC() {
+  registerCallWindowIpc(ipcMain, BrowserWindow);
 
   ipcMain.handle('window-close', (event) => {
     const win = BrowserWindow.fromWebContents(event.sender);

@@ -7,8 +7,10 @@ fenêtre à lui.
 
 ## Contrat
 
-- Pont : `lascoDesktop.callWindow = { supported: true, frameName: 'lasco-agent-call' }` (pages du portail, pas en
-  mode VM).
+- Pont : `lascoDesktop.callWindow = { supported: true, frameName: 'lasco-agent-call', isHostFocused(),
+  onHostFocusChange(cb) }` (pages du portail, pas en mode VM). `isHostFocused()` et `onHostFocusChange` (`{ focused }`)
+  suivent le focus de la fenêtre elle-même (événements `focus` / `blur` de la `BrowserWindow`) : un clic dans un
+  onglet web (vue native) ne compte pas comme un départ.
 - Le portail appelle `window.open('', frameName)` et dessine l'appel dans le document vide (même origine, même
   JavaScript : portail React, styles recopiés). Rien d'autre n'est chargé dans la fenêtre.
 - Desktop (`src/agent-call/call-window.js`) n'autorise que ce nom de cadre sur `about:blank` ; tout autre

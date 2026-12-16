@@ -11,6 +11,10 @@
  */
 
 const AGENT_CALL_FRAME_NAME = 'lasco-agent-call';
+/** Focus de la fenêtre du portail, envoyé à sa page (`lascoDesktop.callWindow.onHostFocusChange`). */
+const CALL_HOST_FOCUS_CHANNEL = 'call-window-host-focus';
+/** `lascoDesktop.callWindow.isHostFocused()`. */
+const CALL_HOST_FOCUSED_INVOKE = 'call-window-host-focused';
 const SIZE = { width: 360, height: 560 };
 const MIN = { width: 220, height: 140 };
 const MARGIN = 24;
@@ -64,6 +68,13 @@ function callWindowOptions(screen, parentBounds, platform = process.platform) {
  * gestionnaire habituel), niveau « flottant » sur tous les bureaux, fermée avec la fenêtre principale.
  */
 function wireCallWindow(win, screen) {
+  // Focus de la fenêtre elle-même (pas d'une vue native à l'intérieur) : le portail ouvre la fenêtre d'appel quand
+  // la personne part dans une autre app ou une autre fenêtre, comme Meet (docs/agent-call-window.md).
+  const sendFocus = (focused) => {
+    if (!win.isDestroyed() && !win.webContents.isDestroyed()) win.webContents.send(CALL_HOST_FOCUS_CHANNEL, { focused });
+  };
+  win.on('focus', () => sendFocus(true));
+  win.on('blur', () => sendFocus(false));
   win.webContents.on('did-create-window', (child, details) => {
     if (details.frameName !== AGENT_CALL_FRAME_NAME) return;
     child.setAlwaysOnTop(true, 'floating');
@@ -90,4 +101,21 @@ function wireCallWindow(win, screen) {
       : null;
 }
 
-module.exports = { AGENT_CALL_FRAME_NAME, isCallWindowRequest, callWindowBounds, callWindowOptions, wireCallWindow };
+/** Réponse à `isHostFocused()` : la fenêtre de la page qui demande a le focus. */
+function registerCallWindowIpc(ipcMain, BrowserWindow) {
+  ipcMain.handle(CALL_HOST_FOCUSED_INVOKE, (event) => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    return Boolean(win && !win.isDestroyed() && win.isFocused());
+  });
+}
+
+module.exports = {
+  AGENT_CALL_FRAME_NAME,
+  CALL_HOST_FOCUS_CHANNEL,
+  CALL_HOST_FOCUSED_INVOKE,
+  registerCallWindowIpc,
+  isCallWindowRequest,
+  callWindowBounds,
+  callWindowOptions,
+  wireCallWindow,
+};
