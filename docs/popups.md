@@ -10,3 +10,7 @@ Comme Chrome, une fenêtre ouverte par une page d'un onglet web devient un **vra
 4. La page se ferme (`window.close()`) : Desktop envoie `browser-tab-closed` `{ tabId }` ; le portail retire l'onglet et revient à l'onglet d'origine.
 
 Liens vers une app (`unityhub://…`) et liens Lasco (`interceptLink`) : inchangés, jamais adoptés.
+
+## Panneau latéral d'une extension
+
+Un `window.open` depuis le panneau latéral (`chrome.sidePanel`, ex. « Continue with Google » de l'extension ChatGPT) suit la même règle : vraie fenêtre fille adoptée en onglet, `openerTabId` = l'onglet actif. Avant, Desktop refusait la fenêtre (onglet ouvert sur l'URL, `window.open` à `null`) et la connexion de l'extension échouait. Ancien portail sans `adoptPopups` : ancien comportement.
