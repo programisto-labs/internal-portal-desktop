@@ -6,6 +6,7 @@
 ### Corrections
 
 * **appel:** la fenêtre d'appel ne masque plus la fenêtre principale ([#218](https://github.com/programisto-labs/internal-portal-desktop/issues/218)) ([8e5065d](https://github.com/programisto-labs/internal-portal-desktop/commit/8e5065d81589d63c66e74ff8ac1f4b8b5bb404ac))
+* **extensions:** window.open du panneau latéral renvoie une vraie fenêtre ([#216](https://github.com/programisto-labs/internal-portal-desktop/issues/216)) ([b0ea770](https://github.com/programisto-labs/internal-portal-desktop/commit/b0ea770dbcb2c853c10dfa436707f9ba4b67538f))
 
 ## [2.31.4](https://github.com/programisto-labs/internal-portal-desktop/compare/v2.31.3...v2.31.4) (2026-12-16)
 
