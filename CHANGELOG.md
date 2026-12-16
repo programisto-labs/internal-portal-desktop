@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.31.2](https://github.com/programisto-labs/internal-portal-desktop/compare/v2.31.1...v2.31.2) (2026-12-16)
+
+
+### Corrections
+
+* **appel:** fenêtre d'appel en panneau indépendant, sans activer Lasco ([#212](https://github.com/programisto-labs/internal-portal-desktop/issues/212)) ([9ade559](https://github.com/programisto-labs/internal-portal-desktop/commit/9ade55987df4960a24207b8709cf162212d8b36c))
+
 ## [2.31.1](https://github.com/programisto-labs/internal-portal-desktop/compare/v2.31.0...v2.31.1) (2026-12-16)
 
 
