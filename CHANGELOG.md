@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.32.0](https://github.com/programisto-labs/internal-portal-desktop/compare/v2.31.5...v2.32.0) (2026-12-16)
+
+
+### Nouveautés
+
+* **appel:** le double clic sur le bandeau agrandit la fenêtre d'appel ([#221](https://github.com/programisto-labs/internal-portal-desktop/issues/221)) ([7be8b9b](https://github.com/programisto-labs/internal-portal-desktop/commit/7be8b9b206f56d5010a50bd693a639589c3c8232))
+
 ## [2.31.5](https://github.com/programisto-labs/internal-portal-desktop/compare/v2.31.4...v2.31.5) (2026-12-16)
 
 
