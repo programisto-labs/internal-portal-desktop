@@ -23,6 +23,9 @@ fenêtre à lui.
 - Fenêtre : sans cadre (la scène de l'appel sert de poignée : `-webkit-app-region: drag`), redimensionnable,
   toujours au premier plan (niveau `floating`, sur tous les bureaux et au-dessus d'une app en plein écran),
   360 × 560 en bas à droite de l'écran de la fenêtre principale, absente de la barre des tâches.
+- C'est une fenêtre de plus : la fenêtre principale ne change ni de taille, ni de place, ni d'espace, et Lasco
+  reste dans le Dock (`setVisibleOnAllWorkspaces` avec `skipTransformProcessType` ; sans lui, Electron passe l'app
+  en « accessoire » et macOS masque la fenêtre principale).
 - Elle ne navigue jamais et n'ouvre aucune fenêtre ; elle se ferme avec la fenêtre principale. Le portail la ferme
   quand la colonne de l'appel se rouvre ou à la fin de l'appel.
 
