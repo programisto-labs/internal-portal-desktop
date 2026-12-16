@@ -61,4 +61,16 @@ describe('fenêtre d’appel du portail', () => {
     assert.equal(callWindowOptions(screen, null, 'darwin').type, 'panel');
     assert.equal(callWindowOptions(screen, null, 'win32').type, undefined);
   });
+
+  it('double clic sur le bandeau et bouton vert : agrandie (zoom natif), jamais en plein écran', () => {
+    for (const platform of ['darwin', 'win32', 'linux']) {
+      const options = callWindowOptions(screen, null, platform);
+      assert.equal(options.maximizable, true);
+      assert.equal(options.resizable, true);
+      assert.equal(options.fullscreenable, false);
+      assert.equal(options.minimizable, false);
+      // Boutons de fenêtre à leur place par défaut : le portail leur laisse 76 px à gauche du bandeau.
+      assert.equal(options.trafficLightPosition, undefined);
+    }
+  });
 });
