@@ -3,7 +3,7 @@
 const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
-const { AGENT_CALL_FRAME_NAME, isCallWindowRequest, callWindowBounds, wireCallWindow } = require('../src/agent-call/call-window');
+const { AGENT_CALL_FRAME_NAME, isCallWindowRequest, callWindowBounds, callWindowOptions, wireCallWindow } = require('../src/agent-call/call-window');
 
 const screen = {
   getDisplayMatching: () => ({ workArea: { x: 0, y: 25, width: 1440, height: 875 } }),
@@ -23,29 +23,42 @@ describe('fenêtre d’appel du portail', () => {
   });
 
   it('autorise sans cadre et au premier plan, refuse le reste, ferme avec la fenêtre principale', () => {
+    const calls = [];
     const win = new EventEmitter();
     win.webContents = new EventEmitter();
+    win.webContents.isDestroyed = () => false;
+    win.webContents.send = (channel, payload) => calls.push(['send', channel, payload.focused]);
     win.isDestroyed = () => false;
     win.getBounds = () => ({ x: 0, y: 0, width: 800, height: 600 });
     const open = wireCallWindow(win, screen);
+    win.emit('blur');
+    win.emit('focus');
+    assert.deepEqual(calls.splice(0), [['send', 'call-window-host-focus', false], ['send', 'call-window-host-focus', true]]);
     const allowed = open({ url: 'about:blank', frameName: AGENT_CALL_FRAME_NAME });
     assert.equal(allowed.action, 'allow');
     assert.equal(allowed.overrideBrowserWindowOptions.frame, false);
     assert.equal(allowed.overrideBrowserWindowOptions.alwaysOnTop, true);
+    assert.equal(allowed.overrideBrowserWindowOptions.show, false);
     assert.equal(open({ url: 'https://site.test', frameName: '' }), null);
 
-    const calls = [];
     const child = new EventEmitter();
     child.webContents = new EventEmitter();
     child.webContents.setWindowOpenHandler = (handler) => calls.push(['open', handler().action]);
     child.setAlwaysOnTop = (flag, level) => calls.push(['top', flag, level]);
     child.setVisibleOnAllWorkspaces = (flag) => calls.push(['all', flag]);
+    child.isVisible = () => false;
+    child.showInactive = () => calls.push(['showInactive']);
     let destroyed = false;
     child.isDestroyed = () => destroyed;
     child.destroy = () => { destroyed = true; };
     win.webContents.emit('did-create-window', child, { frameName: AGENT_CALL_FRAME_NAME });
-    assert.deepEqual(calls, [['top', true, 'floating'], ['all', true], ['open', 'deny']]);
+    assert.deepEqual(calls, [['top', true, 'floating'], ['all', true], ['open', 'deny'], ['showInactive']]);
     win.emit('closed');
     assert.equal(destroyed, true);
+  });
+
+  it('panneau sur macOS : flotte sur tous les bureaux sans activer Lasco', () => {
+    assert.equal(callWindowOptions(screen, null, 'darwin').type, 'panel');
+    assert.equal(callWindowOptions(screen, null, 'win32').type, undefined);
   });
 });

@@ -620,9 +620,17 @@ const desktopBridge = {
   /**
    * Fenêtre d'appel (docs/agent-call-window.md) : `window.open('', frameName)` ouvre une fenêtre sans cadre,
    * toujours au premier plan, où le portail dessine l'appel (Electron n'a pas Document Picture-in-Picture).
+   * Focus de la fenêtre : le portail l'ouvre quand la personne part dans une autre app, comme Meet.
    */
   ...(exposePortalBridges && !vmMode && {
-    callWindow: { supported: true, frameName: 'lasco-agent-call' },
+    callWindow: {
+      supported: true,
+      frameName: 'lasco-agent-call',
+      /** La fenêtre de cette page a le focus (pas seulement une de ses vues). */
+      isHostFocused: () => ipcRenderer.invoke('call-window-host-focused'),
+      /** `{ focused }` à chaque focus ou perte de focus de la fenêtre (autre app, autre fenêtre). */
+      onHostFocusChange: (callback) => subscribe('call-window-host-focus', callback),
+    },
   }),
   /** Navigation privée (docs/private-browsing.md) : menu ☰ du navigateur du portail. */
   ...(exposePortalBridges && !vmMode && {
