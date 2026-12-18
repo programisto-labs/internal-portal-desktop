@@ -6,14 +6,14 @@
 | Windows | flamme en couleur (`tray.png`), pastille rouge avec le nombre | popover au-dessus de la barre des tâches (ou à côté si elle est sur un bord) | menu natif |
 | Linux | flamme en couleur, pastille avec le nombre, menu natif attaché (StatusNotifier / AppIndicator : le clic n'arrive pas toujours à l'app) | popover si l'environnement envoie le clic, sinon le menu | menu natif |
 
-Le menu natif (`buildTrayMenuItems`, `src/tray/tray-platform.js`) reprend « Ouvrir Lasco », « Demander à Lasco… », les compteurs (à valider, en cours, non lus : ils ouvrent Lasco), « Suspendre les opérations », « Réglages… », « Quitter Lasco ». Chaque entrée repasse par `resolveTrayAction` ; aucune décision depuis le menu. Position du popover : `computePopoverBounds` (côté de la barre déduit de la zone utile de l'écran ; icône sans position sous Linux → au pointeur). Linux sans barre système : pas d'icône (création tolérante), pas de mode arrière-plan.
+Le menu natif (`buildTrayMenuItems`, `src/tray/tray-platform.js`) reprend « Ouvrir Lasco », les compteurs (à valider, en cours, non lus : ils ouvrent Lasco), « Suspendre les opérations », « Réglages… », « Quitter Lasco ». Chaque entrée repasse par `resolveTrayAction` ; aucune décision depuis le menu. Position du popover : `computePopoverBounds` (côté de la barre déduit de la zone utile de l'écran ; icône sans position sous Linux → au pointeur). Linux sans barre système : pas d'icône (création tolérante), pas de mode arrière-plan.
 
 Un clic ouvre un popover à côté de l'icône :
 
 1. **À valider** : confirmations « Cet ordinateur » en attente (commande, fichier, harnais) et validations d'actions d'agent (`toolsConfig.writeApproval`).
 2. **En cours** : agent qui répond dans le chat, harnais de code qui tournent.
 3. **Non lus** : dernières réponses d'agents (6 au plus), avec leur nombre.
-4. « Demander à Lasco… », « Ouvrir Lasco », « Suspendre les opérations sur cet ordinateur » (si activées), « Réglages… », « Quitter Lasco ».
+4. « Ouvrir Lasco », « Suspendre les opérations sur cet ordinateur » (si activées), « Réglages… », « Quitter Lasco ».
 
 Fermer la fenêtre de Lasco la masque : l'icône reste à jour. Raccourcis globaux et ouverture de session : [background.md](./background.md).
 
@@ -34,7 +34,7 @@ Nombre de l'icône = à valider (confirmations « Cet ordinateur » + validation
 
 - `{ command: 'open-conversation', conversationId, agentId? }` : ouvre le fil dans la colonne Lasco AI ;
 - `{ command: 'approve' | 'deny', conversationId, callId }` : répond à la validation (même route que la carte du fil) ; le popover reste ouvert ;
-- `{ command: 'ask' }` : nouvelle conversation avec l'agent principal.
+- `{ command: 'ask' }` : nouvelle conversation avec l'agent principal (raccourci global « Demander à Lasco » seulement ; plus d'entrée dans le popover ni le menu natif).
 
 ## Sécurité
 

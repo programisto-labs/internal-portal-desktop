@@ -2768,8 +2768,6 @@ function traySources() {
     harnessRuns: harnessRunner ? harnessRunner.list() : [],
     hostOpsEnabled: Boolean(hostOpsStore && hostOpsStore.isEnabled()),
     noAgents: NO_AGENTS,
-    askShortcut: shortcutStatus.ask === 'ok' ? formatAccelerator(getSettings().shortcuts.ask) : '',
-    askAccelerator: shortcutStatus.ask === 'ok' ? getSettings().shortcuts.ask : '',
   };
 }
 

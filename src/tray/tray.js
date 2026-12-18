@@ -112,7 +112,7 @@ function createTrayController({
 
   /** Menu natif construit sur la vue courante ; chaque entrée repasse par `resolveTrayAction`. */
   function buildMenu(forView) {
-    const items = buildTrayMenuItems(forView, { askShortcut: forView.askAccelerator });
+    const items = buildTrayMenuItems(forView);
     return Menu.buildFromTemplate(
       items.map((item) =>
         item.type === 'separator'

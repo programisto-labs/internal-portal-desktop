@@ -92,29 +92,23 @@ describe('native tray menu', () => {
   });
 
   it('lists actions the popover would resolve', () => {
-    const view = buildTrayView({ portal, hostOpsEnabled: true, askAccelerator: 'Alt+Shift+Space' });
-    const items = buildTrayMenuItems(view, { askShortcut: view.askAccelerator });
+    const view = buildTrayView({ portal, hostOpsEnabled: true });
+    const items = buildTrayMenuItems(view);
     const labels = items.filter((i) => i.label).map((i) => i.label);
     assert.deepEqual(labels, [
       'Ouvrir Lasco',
-      'Demander à Lasco…',
       '1 à valider',
       '3 non lus',
       'Suspendre les opérations sur cet ordinateur',
       'Réglages…',
       'Quitter Lasco',
     ]);
-    assert.equal(items[1].accelerator, 'Alt+Shift+Space');
     for (const item of items.filter((i) => i.action)) assert.ok(resolveTrayAction(view, item.action), item.label);
   });
 
-  it('hides « Demander à Lasco » without a connected portal', () => {
+  it('keeps the base entries without a connected portal', () => {
     const view = buildTrayView({ portal: null });
     const labels = buildTrayMenuItems(view).filter((i) => i.label).map((i) => i.label);
     assert.deepEqual(labels, ['Ouvrir Lasco', 'Réglages…', 'Quitter Lasco']);
-  });
-
-  it('keeps only a valid accelerator', () => {
-    assert.equal(buildTrayView({ portal, askAccelerator: 'nope' }).askAccelerator, '');
   });
 });

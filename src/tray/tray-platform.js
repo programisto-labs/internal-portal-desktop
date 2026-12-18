@@ -83,11 +83,8 @@ function computePopoverBounds({ trayBounds, display, cursor, width, height, marg
  * Chaque entrée porte une action du popover, revérifiée par `resolveTrayAction`.
  * Aucune décision depuis ce menu : « À valider » ouvre Lasco.
  */
-function buildTrayMenuItems(view, { quitLabel = 'Quitter Lasco', askShortcut = '' } = {}) {
+function buildTrayMenuItems(view, { quitLabel = 'Quitter Lasco' } = {}) {
   const items = [{ label: 'Ouvrir Lasco', action: { type: 'show-main' } }];
-  if (view.canAsk) {
-    items.push({ label: 'Demander à Lasco…', action: { type: 'ask' }, accelerator: askShortcut || undefined });
-  }
   const pending = view.hostConfirms.length + view.approvals.length;
   const running = view.working.length + view.harnessRuns.length;
   const status = [];
