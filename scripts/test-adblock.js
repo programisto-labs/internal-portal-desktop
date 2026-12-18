@@ -312,3 +312,67 @@ describe('adblock engine loader', () => {
     assert.equal(compiles, 2);
   });
 });
+
+describe('adblock filter lists', () => {
+  const { adsAndTrackingLists } = require('@ghostery/adblocker');
+  const {
+    UBO_BASE,
+    LISTE_FR_URL,
+    LASCO_FILTERS_URL,
+    buildFilterLists,
+    createFilterFetch,
+  } = require('../src/browser-tabs/adblock-lists');
+  const { LASCO_FILTERS } = require('../src/browser-tabs/adblock-lasco-filters');
+
+  it('takes uBlock lists from uBlock, with the Ghostery copy as fallback, plus the recent yearly lists', () => {
+    const { urls, fallbacks, optional } = buildFilterLists(adsAndTrackingLists, new Date('2026-12-18T12:00:00Z'));
+    assert.ok(!urls.some((url) => /\/assets\/ublock-origin\//.test(url)), 'no Ghostery mirror of uBlock lists');
+    assert.equal(fallbacks.get(`${UBO_BASE}quick-fixes.txt`).endsWith('/ublock-origin/quick-fixes.txt'), true);
+    assert.ok(urls.includes(`${UBO_BASE}filters-2025.txt`));
+    assert.ok(urls.includes(`${UBO_BASE}filters-2026.txt`));
+    assert.ok(!urls.includes(`${UBO_BASE}filters-2027.txt`));
+    assert.ok(optional.has(`${UBO_BASE}filters-2026.txt`));
+    assert.ok(urls.some((url) => url.includes('/easylist/easylist.txt')), 'EasyList stays');
+    assert.deepEqual(urls.slice(-2), [LISTE_FR_URL, LASCO_FILTERS_URL]);
+    assert.equal(new Set(urls).size, urls.length);
+  });
+
+  it('serves Lasco rules offline, falls back to the mirror and skips a missing yearly list', async () => {
+    const calls = [];
+    const fetchImpl = async (url) => {
+      calls.push(url);
+      if (url.startsWith('https://down.example/')) return new Response('', { status: 503 });
+      if (url.startsWith('https://missing.example/')) return new Response('', { status: 404 });
+      return new Response(`! ${url}`);
+    };
+    const fetchFilterAsset = createFilterFetch({
+      fetchImpl,
+      fallbacks: new Map([['https://down.example/a.txt', 'https://mirror.example/a.txt']]),
+      optional: new Set(['https://missing.example/filters-2027.txt']),
+    });
+    assert.equal(await (await fetchFilterAsset(LASCO_FILTERS_URL)).text(), LASCO_FILTERS);
+    assert.equal(await (await fetchFilterAsset('https://down.example/a.txt')).text(), '! https://mirror.example/a.txt');
+    assert.equal(await (await fetchFilterAsset('https://missing.example/filters-2027.txt')).text(), '');
+    await assert.rejects(fetchFilterAsset('https://missing.example/other.txt'), /HTTP 404/);
+    assert.ok(!calls.includes(LASCO_FILTERS_URL), 'Lasco rules never hit the network');
+  });
+
+  it('hides the Leboncoin anti-adblock inventory without generic rules', () => {
+    const engine = FiltersEngine.parse(LASCO_FILTERS);
+    const cosmetics = (url, hostname, domain) =>
+      engine.getCosmeticsFilters({ url, hostname, domain, getBaseRules: true, getRulesFromHostname: true }).styles;
+    const leboncoin = cosmetics('https://www.leboncoin.fr/recherche', 'www.leboncoin.fr', 'leboncoin.fr');
+    for (const selector of ['.liberty-filled', '.teal-apn', '[id^="google_ads_iframe_"]', '#lht-space-ad', '.googleafs']) {
+      assert.ok(leboncoin.includes(selector), selector);
+    }
+    assert.equal(cosmetics('https://news.example.com/', 'news.example.com', 'example.com').includes('liberty-filled'), false);
+    const match = (url) =>
+      engine.match(Request.fromRawDetails({ type: 'script', url, sourceUrl: 'https://www.leboncoin.fr/recherche' })).match;
+    assert.equal(match('https://fsta.leboncoin.info/rp6t4n1rssvg7x6l.js'), true);
+    assert.equal(match('https://www.leboncoin.fr/_next/static/chunks/app.js'), false);
+    for (const line of LASCO_FILTERS.split('\n')) {
+      if (line.startsWith('!') || line.startsWith('||')) continue;
+      assert.match(line, /^[a-z0-9.-]+\.[a-z]+#/, `cosmetic rule scoped to a site: ${line}`);
+    }
+  });
+});
