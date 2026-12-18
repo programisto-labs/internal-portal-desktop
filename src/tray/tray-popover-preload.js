@@ -90,11 +90,6 @@ function render(view) {
   if (view.unreadTotal) bits.push(`${view.unreadTotal} non lu${view.unreadTotal > 1 ? 's' : ''}`);
   document.getElementById('summary').textContent = bits.join(' · ');
 
-  const ask = document.getElementById('ask');
-  ask.hidden = !view.canAsk;
-  ask.replaceChildren(document.createTextNode('Demander à Lasco…'));
-  if (view.askShortcut) ask.append(el('span', 'kbd', view.askShortcut));
-
   if (pending) {
     const s = section('À valider', pending, true);
     for (const c of view.hostConfirms) {
@@ -199,11 +194,10 @@ function render(view) {
   requestAnimationFrame(() => {
     const panel = document.querySelector('.panel');
     const header = panel.querySelector('header').getBoundingClientRect().height;
-    const askHeight = ask.hidden ? 0 : ask.getBoundingClientRect().height + 10;
     const footerHeight = footer.getBoundingClientRect().height;
     let content = 0;
     for (const child of list.children) content += child.getBoundingClientRect().height;
-    ipcRenderer.send('tray-popover-size', Math.ceil(header + askHeight + content + footerHeight + 4));
+    ipcRenderer.send('tray-popover-size', Math.ceil(header + content + footerHeight + 4));
   });
 }
 
@@ -213,7 +207,6 @@ ipcRenderer.on('tray-popover-render', (_event, view) => {
 });
 
 window.addEventListener('DOMContentLoaded', () => {
-  document.getElementById('ask').addEventListener('click', () => send({ type: 'ask' }));
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') send({ type: 'close' });
   });

@@ -33,7 +33,7 @@ Réglages > Général > « Ouvrir Lasco à l'ouverture de session » (`src/login
 | Action | Défaut | Effet |
 |---|---|---|
 | Afficher / masquer Lasco (`toggleWindow`) | ⌥⇧L | Lasco devant ; déjà devant et actif : masqué |
-| Demander à Lasco (`ask`) | ⌥⇧Espace | Lasco devant + commande `ask` au portail (nouvelle conversation, comme le popover) |
+| Demander à Lasco (`ask`) | ⌥⇧Espace | Lasco devant + commande `ask` au portail (nouvelle conversation) |
 
 - Modifiables dans Réglages > Général > « Raccourcis clavier » : clic sur le raccourci, puis la combinaison. Échap annule ; « Désactiver » et « Rétablir » à côté.
 - Pendant l'enregistrement, les raccourcis globaux sont libérés (`settings-modal-shortcut-recording`), sinon la combinaison actuelle n'atteindrait jamais la page ; ils sont rétablis à la sortie, à la perte de focus ou à la fermeture des Réglages.
@@ -41,7 +41,6 @@ Réglages > Général > « Ouvrir Lasco à l'ouverture de session » (`src/login
 - Linux / Wayland : les raccourcis passent par le portail XDG `GlobalShortcuts` (option Chromium `GlobalShortcutsPortal`, posée au démarrage) ; l'environnement de bureau peut demander de les confirmer. Sous X11, enregistrement direct.
 - La touche est la **position physique** (`KeyboardEvent.code`), comme l'enregistrement d'Electron : sur un clavier AZERTY, le libellé d'une lettre déplacée (A, Q, Z, W, M) peut différer de la touche gravée.
 - Combinaison déjà prise par une autre app (`globalShortcut.register` → `false`) : gardée, affichée « Déjà pris par une autre app » ; elle fonctionnera si l'autre app la libère.
-- Le popover affiche le raccourci « Demander à Lasco » à côté du bouton.
 - `--no-agents` : pas de « Demander à Lasco ».
 
 Code : `src/background-mode.js` (validation, libellés), `src/login-item.js` (ouverture de session Windows / Linux), `src/main.js` (masquage, enregistrement), `src/settings/` (UI). Tests : `scripts/test-background-mode.js`, `scripts/test-login-item.js`.
