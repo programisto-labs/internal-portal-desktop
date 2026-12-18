@@ -1,5 +1,19 @@
 # Changelog
 
+## [2.33.0](https://github.com/programisto-labs/internal-portal-desktop/compare/v2.32.2...v2.33.0) (2026-12-18)
+
+
+### Nouveautés
+
+* **prompts:** questions d'autorisation dessinées par Lasco, comme « À propos » ([#228](https://github.com/programisto-labs/internal-portal-desktop/issues/228)) ([4859859](https://github.com/programisto-labs/internal-portal-desktop/commit/4859859a7b3d71919eada9f739280ab546c9ee7f))
+
+
+### Corrections
+
+* **adblock:** masquer l'inventaire anti-bloqueur de Leboncoin et listes uBlock à jour ([#229](https://github.com/programisto-labs/internal-portal-desktop/issues/229)) ([407d8d7](https://github.com/programisto-labs/internal-portal-desktop/commit/407d8d71e80da64a652bd8c7ff7e4be51b2f2832))
+* **appel:** sélecteur de partage de Lasco, sans effet miroir, et fenêtre d'appel jamais noire ([#230](https://github.com/programisto-labs/internal-portal-desktop/issues/230)) ([ae01c1a](https://github.com/programisto-labs/internal-portal-desktop/commit/ae01c1aa7ab9b48641924312d5305335a66ef3ae))
+* **extensions:** les pages d'extension atteignent le routeur chrome.* ([#226](https://github.com/programisto-labs/internal-portal-desktop/issues/226)) ([b11a8f6](https://github.com/programisto-labs/internal-portal-desktop/commit/b11a8f68af45c1869122573fc71b8379a9542b83))
+
 ## [2.32.2](https://github.com/programisto-labs/internal-portal-desktop/compare/v2.32.1...v2.32.2) (2026-12-18)
 
 
