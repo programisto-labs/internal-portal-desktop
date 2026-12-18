@@ -600,16 +600,28 @@ function createExtensionsService({ electron, userDataDir, chromeVersion, isProte
     return ctx.extensions.api;
   }
 
-  async function actionIcon(ctx, id, tabWebContentsId) {
+  async function crxActionIcon(ctx, id, tabWebContentsId) {
     try {
       const query = tabWebContentsId ? `?tabId=${tabWebContentsId}` : '';
       const response = api(ctx).browserAction.handleCRXRequest({ url: `crx://extension-icon/${id}/32/2${query}` });
       if (!response || response.status !== 200) return null;
       const bytes = Buffer.from(await response.arrayBuffer());
-      return `data:image/png;base64,${bytes.toString('base64')}`;
+      return bytes.length > 0 ? `data:image/png;base64,${bytes.toString('base64')}` : null;
     } catch (_) {
       return null;
     }
+  }
+
+  // Icône du bouton : celle posée pour l'onglet, sinon pour toutes les pages, sinon celle du
+  // manifeste. Une extension MV3 qui appelle `action.setIcon({ imageData })` (uBlock Origin
+  // Lite, AdGuard…) laisse une icône vide dans electron-chrome-extensions (imageData non pris en
+  // charge en MV3) : sans ce repli, le bouton perdait son icône juste après le chargement.
+  async function actionIcon(ctx, entry, id, tabWebContentsId) {
+    if (tabWebContentsId) {
+      const forTab = await crxActionIcon(ctx, id, tabWebContentsId);
+      if (forTab) return forTab;
+    }
+    return (await crxActionIcon(ctx, id, null)) || iconDataUrl(entry, readManifestSafe(entry));
   }
 
   async function getActions(ctx, { webContentsId = null } = {}) {
@@ -630,7 +642,7 @@ function createExtensionsService({ electron, userDataDir, chromeVersion, isProte
         badgeColor: pick('color') || null,
         hasPopup: Boolean(pick('popup')),
         pinned: entry.pinned,
-        icon: await actionIcon(ctx, action.id, webContentsId),
+        icon: await actionIcon(ctx, entry, action.id, webContentsId),
         siteAccess: entry.siteAccess,
       });
     }
