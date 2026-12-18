@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src file: data:; script-src 'none'">
+<title>Lasco</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --backdrop: rgba(0, 0, 0, 0.32);
+    --panel: #ffffff;
+    --fg: #111113;
+    --muted: rgba(0, 0, 0, 0.6);
+    --soft: rgba(0, 0, 0, 0.04);
+    --soft-edge: rgba(0, 0, 0, 0.07);
+    --hover: rgba(0, 0, 0, 0.05);
+    --btn-edge: rgba(0, 0, 0, 0.14);
+    --primary: #111113;
+    --primary-fg: #ffffff;
+    --danger: #dc2626;
+    --danger-fg: #ffffff;
+    --accent: #2563eb;
+    --badge: #ffffff;
+    --shadow: 0 24px 80px rgba(0, 0, 0, 0.22), 0 0 0 1px rgba(0, 0, 0, 0.06);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --backdrop: rgba(0, 0, 0, 0.55);
+      --panel: #1c1c1e;
+      --fg: #f2f2f3;
+      --muted: rgba(255, 255, 255, 0.64);
+      --soft: rgba(255, 255, 255, 0.05);
+      --soft-edge: rgba(255, 255, 255, 0.08);
+      --hover: rgba(255, 255, 255, 0.06);
+      --btn-edge: rgba(255, 255, 255, 0.16);
+      --primary: #f2f2f3;
+      --primary-fg: #111113;
+      --danger: #ef4444;
+      --danger-fg: #ffffff;
+      --accent: #3b82f6;
+      --badge: #2c2c2e;
+      --shadow: 0 24px 80px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(255, 255, 255, 0.08);
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: transparent; }
+  body {
+    font: 13px/1.45 -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+    color: var(--fg);
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  .backdrop {
+    position: fixed; inset: 0; background: var(--backdrop);
+    display: flex; align-items: center; justify-content: center; padding: 24px;
+    opacity: 0; transition: opacity 140ms ease;
+  }
+  body.shown .backdrop { opacity: 1; }
+  .modal {
+    position: relative; width: min(400px, 100%); max-height: 100%; overflow: auto;
+    padding: 36px 28px 22px; border-radius: 20px;
+    background: var(--panel); box-shadow: var(--shadow);
+    display: flex; flex-direction: column; align-items: center; text-align: center;
+    transform: scale(0.97); transition: transform 160ms ease;
+  }
+  body.shown .modal { transform: none; }
+  body.nudge .modal { animation: nudge 260ms ease; }
+  @keyframes nudge { 0%, 100% { transform: none; } 30% { transform: scale(1.02); } 60% { transform: scale(0.995); } }
+  .close {
+    all: unset; position: absolute; top: 14px; right: 14px; width: 28px; height: 28px; border-radius: 8px;
+    display: flex; align-items: center; justify-content: center; color: var(--muted);
+  }
+  .close:hover { background: var(--hover); color: var(--fg); }
+  .close:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .close svg { width: 15px; height: 15px; stroke: currentColor; stroke-width: 2; stroke-linecap: round; fill: none; }
+  .art { position: relative; width: 80px; height: 80px; flex: none; }
+  /* build/icon.png garde la marge transparente du Dock : la tuile visible fait ~80 % de l'image. */
+  .icon {
+    width: 100px; height: 100px; margin: -10px;
+    display: block; -webkit-user-drag: none; filter: drop-shadow(0 8px 18px rgba(0, 0, 0, 0.18));
+  }
+  .badge {
+    position: absolute; right: -10px; bottom: -6px; width: 38px; height: 38px; border-radius: 50%;
+    background: var(--badge); color: var(--fg);
+    display: none; align-items: center; justify-content: center;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18), 0 0 0 1px var(--soft-edge);
+  }
+  .badge.on { display: flex; }
+  .badge.warning { color: #d97706; }
+  .badge svg { width: 20px; height: 20px; stroke: currentColor; stroke-width: 1.9; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+  .site {
+    margin-top: 20px; max-width: 100%; padding: 4px 12px; border-radius: 999px;
+    background: var(--soft); border: 1px solid var(--soft-edge);
+    font-size: 12.5px; font-weight: 500; color: var(--muted);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    -webkit-user-select: text; user-select: text;
+  }
+  .site[hidden] { display: none; }
+  h1 {
+    margin: 16px 0 0; font-size: 19px; line-height: 1.25; font-weight: 700; letter-spacing: -0.01em;
+    overflow-wrap: anywhere;
+  }
+  .site:not([hidden]) + h1 { margin-top: 12px; }
+  .detail {
+    margin-top: 10px; color: var(--muted); font-size: 13.5px; line-height: 1.5;
+    white-space: pre-line; overflow-wrap: anywhere;
+    -webkit-user-select: text; user-select: text;
+  }
+  .detail.block {
+    width: 100%; text-align: left; white-space: pre-wrap; font-size: 12.5px;
+    padding: 12px 14px; border-radius: 12px; background: var(--soft); border: 1px solid var(--soft-edge);
+    max-height: 240px; overflow: auto;
+  }
+  .detail:empty { display: none; }
+  .check {
+    margin-top: 16px; display: flex; gap: 10px; align-items: flex-start; text-align: left;
+    font-size: 13px; color: var(--fg); cursor: default;
+  }
+  .check[hidden] { display: none; }
+  .check input {
+    appearance: none; -webkit-appearance: none; flex: none; margin: 1px 0 0; width: 17px; height: 17px;
+    border-radius: 5px; border: 1.5px solid var(--btn-edge); background: transparent; display: grid; place-content: center;
+  }
+  .check input::after {
+    content: ''; width: 9px; height: 5px; border: 2px solid var(--primary-fg); border-top: 0; border-right: 0;
+    transform: rotate(-45deg) translate(1px, -1px); opacity: 0;
+  }
+  .check input:checked { background: var(--primary); border-color: var(--primary); }
+  .check input:checked::after { opacity: 1; }
+  .check input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .actions { margin-top: 22px; width: 100%; display: flex; flex-direction: column; gap: 8px; }
+  .actions button {
+    all: unset; box-sizing: border-box; width: 100%; padding: 10px 18px; border-radius: 999px; text-align: center;
+    border: 1px solid var(--btn-edge); font-size: 14px; font-weight: 500; cursor: default;
+    transition: background 120ms ease, opacity 120ms ease;
+  }
+  .actions button:hover { background: var(--hover); }
+  .actions button.primary { background: var(--primary); color: var(--primary-fg); border-color: var(--primary); }
+  .actions button.danger { background: var(--danger); color: var(--danger-fg); border-color: var(--danger); }
+  .actions button.primary:hover, .actions button.danger:hover { opacity: 0.88; }
+  .actions button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .actions button:disabled { opacity: 0.5; }
+  @media (prefers-reduced-motion: reduce) {
+    .backdrop, .modal { transition: none; }
+    body.nudge .modal { animation: none; }
+  }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-location" viewBox="0 0 24 24"><path d="M20 10c0 5-5.5 10.2-7.4 11.8a1 1 0 0 1-1.2 0C9.5 20.2 4 15 4 10a8 8 0 0 1 16 0"/><circle cx="12" cy="10" r="3"/></symbol>
+    <symbol id="i-camera" viewBox="0 0 24 24"><path d="m16 13 5.2 3.5a.5.5 0 0 0 .8-.4V7.9a.5.5 0 0 0-.8-.4L16 11"/><rect x="2" y="6" width="14" height="12" rx="2"/></symbol>
+    <symbol id="i-microphone" viewBox="0 0 24 24"><path d="M12 19v3"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><rect x="9" y="2" width="6" height="13" rx="3"/></symbol>
+    <symbol id="i-camera-microphone" viewBox="0 0 24 24"><path d="m16 13 5.2 3.5a.5.5 0 0 0 .8-.4V7.9a.5.5 0 0 0-.8-.4L16 11"/><rect x="2" y="6" width="14" height="12" rx="2"/></symbol>
+    <symbol id="i-notifications" viewBox="0 0 24 24"><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/><path d="M3.3 15.3A1 1 0 0 0 4 17h16a1 1 0 0 0 .7-1.7C19.4 14 18 12.5 18 8a6 6 0 0 0-12 0c0 4.5-1.4 6-2.7 7.3"/></symbol>
+    <symbol id="i-clipboard" viewBox="0 0 24 24"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></symbol>
+    <symbol id="i-midi" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M6 4v8M10 4v8M14 4v8M18 4v8M8 12v8M16 12v8"/></symbol>
+    <symbol id="i-idle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></symbol>
+    <symbol id="i-windows" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></symbol>
+    <symbol id="i-files" viewBox="0 0 24 24"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.7-.9l-.8-1.2A2 2 0 0 0 7.9 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></symbol>
+    <symbol id="i-app" viewBox="0 0 24 24"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></symbol>
+    <symbol id="i-computer" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M2 20h20"/></symbol>
+    <symbol id="i-terminal" viewBox="0 0 24 24"><path d="m4 17 6-6-6-6"/><path d="M12 19h8"/></symbol>
+    <symbol id="i-code" viewBox="0 0 24 24"><path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/></symbol>
+    <symbol id="i-extension" viewBox="0 0 24 24"><path d="M15.4 2.6a2 2 0 0 0-2.8 0L11 4.2a2.1 2.1 0 1 0-3 3L4.6 10.6a2 2 0 0 0 0 2.8l1.6 1.6a2.1 2.1 0 1 1 3 3l1.4 1.4a2 2 0 0 0 2.8 0l3.4-3.4a2.1 2.1 0 1 0 3-3l1.6-1.6a2 2 0 0 0 0-2.8l-1.6-1.6a2.1 2.1 0 1 1-3-3Z"/></symbol>
+    <symbol id="i-warning" viewBox="0 0 24 24"><path d="m21.7 18-8-14a2 2 0 0 0-3.5 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.7-3"/><path d="M12 9v4M12 17h.01"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></symbol>
+  </defs>
+</svg>
+<div class="backdrop" id="backdrop">
+  <div class="modal" role="alertdialog" aria-modal="true" aria-labelledby="title" aria-describedby="detail">
+    <button class="close" id="close" aria-label="Fermer">
+      <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+    <div class="art">
+      <img class="icon" alt="" src="../../build/icon.png">
+      <span class="badge" id="badge" aria-hidden="true"><svg viewBox="0 0 24 24"><use id="badge-use" href=""/></svg></span>
+    </div>
+    <div class="site" id="site" hidden></div>
+    <h1 id="title"></h1>
+    <div class="detail" id="detail"></div>
+    <label class="check" id="check" hidden>
+      <input type="checkbox" id="check-input">
+      <span id="check-label"></span>
+    </label>
+    <div class="actions" id="actions"></div>
+  </div>
+</div>
+</body>
+</html>

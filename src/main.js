@@ -93,6 +93,7 @@ const {
   isOpenSettingsShortcut,
 } = require('./app-menu');
 const { buildAboutInfo } = require('./about/about-info');
+const { showLascoPrompt } = require('./prompt-modal/prompt-modal');
 const { createTabModel, createWindowKey, MAIN_WINDOW_KEY } = require('./tab-model');
 const { createTabSessionStore } = require('./tab-session-store');
 const {
@@ -750,7 +751,7 @@ function ensureHostOpsWebSettings() {
         const options = buildEnableDialog(request);
         const win = mainWindowRef && !mainWindowRef.isDestroyed() ? mainWindowRef : null;
         if (win) win.focus();
-        const res = win ? await dialog.showMessageBox(win, options) : await dialog.showMessageBox(options);
+        const res = win ? await showLascoPrompt(win, options) : await showLascoPrompt(options);
         return res.response === 1;
       },
     });
@@ -802,10 +803,12 @@ function ensureCodeWorkspace() {
           buttons: ['Annuler', 'Initialiser un dépôt git'],
           defaultId: 1,
           cancelId: 0,
+          primaryId: 1,
+          icon: 'code',
           noLink: true,
         };
         const win = parent();
-        const res = win ? await dialog.showMessageBox(win, options) : await dialog.showMessageBox(options);
+        const res = win ? await showLascoPrompt(win, options) : await showLascoPrompt(options);
         return res.response === 1 ? 'init' : 'cancel';
       },
       openAgentSettings: () => openHostOpsSettings(),
@@ -834,7 +837,7 @@ function ensureHostOps() {
       codeAgent: createCodeAgentOps({ projects: core.projects, files: core.files, git: core.git }),
       confirm: ensureInlineConfirm(
         createConfirm(
-          (...args) => dialog.showMessageBox(...args),
+          (...args) => showLascoPrompt(...args),
           () => {
             const win = mainPortalWindow();
             // A sheet on a hidden window (Lasco in the background) would never be seen: free-standing dialog.
@@ -1273,10 +1276,11 @@ function maybePromptManualSecurityUpdate() {
     buttons: ['Télécharger Lasco', 'Plus tard'],
     defaultId: 0,
     cancelId: 1,
+    primaryId: 0,
     message: 'Mettez Lasco à jour',
     detail: `Cette version (${app.getVersion()}) a une faille de sécurité corrigée dans Lasco ${floor.floor().minimumVersion}, et la mise à jour automatique n'a pas abouti.${floor.floor().reason ? `\n\n${floor.floor().reason}` : ''}`,
   };
-  const shown = parent && !parent.isDestroyed() ? dialog.showMessageBox(parent, options) : dialog.showMessageBox(options);
+  const shown = parent && !parent.isDestroyed() ? showLascoPrompt(parent, options) : showLascoPrompt(options);
   void shown
     .then(({ response }) => {
       if (response === 0) void shell.openExternal('https://github.com/programisto-labs/internal-portal-desktop/releases/latest');
@@ -3975,9 +3979,10 @@ function registerWindowIPC() {
       buttons: ['Réinitialiser', 'Annuler'],
       defaultId: 1,
       cancelId: 1,
+      destructiveId: 0,
       noLink: true,
     };
-    const { response } = win ? await dialog.showMessageBox(win, options) : await dialog.showMessageBox(options);
+    const { response } = win ? await showLascoPrompt(win, options) : await showLascoPrompt(options);
     if (response !== 0) return { ok: false, cancelled: true };
     activeSitePermissions().clear();
     return { ok: true };

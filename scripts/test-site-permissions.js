@@ -383,3 +383,17 @@ describe('autorisations des sites', () => {
     assert.deepEqual(calls, ['request', 'check']);
   });
 });
+
+describe('macOS : la position des sites peut être demandée au système', () => {
+  const fsMod = require('fs');
+  const pathMod = require('path');
+  const root = pathMod.join(__dirname, '..');
+  it('Info.plist explique l’usage et le runtime renforcé autorise Core Location', () => {
+    const pkg = JSON.parse(fsMod.readFileSync(pathMod.join(root, 'package.json'), 'utf8'));
+    // Sans ces clés, macOS refuse la position sans question et le site attend sans fin.
+    assert.ok(pkg.build.mac.extendInfo.NSLocationUsageDescription);
+    assert.ok(pkg.build.mac.extendInfo.NSLocationWhenInUseUsageDescription);
+    const entitlements = fsMod.readFileSync(pathMod.join(root, 'build', 'entitlements.mac.plist'), 'utf8');
+    assert.match(entitlements, /<key>com\.apple\.security\.personal-information\.location<\/key>\s*<true\/>/);
+  });
+});

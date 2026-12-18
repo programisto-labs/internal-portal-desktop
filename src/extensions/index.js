@@ -28,6 +28,7 @@ const {
 const { createExtensionRegistry, normalizeOrigin, normalizePolicy, policyBlockReason, sanitizeProfileId } = require('./registry');
 const { checkVersions, downloadStoreExtension, isStoreUpdateUrl, parseStoreReference } = require('./store-client');
 const { createDnrService } = require('./dnr/service');
+const { showLascoPrompt } = require('../prompt-modal/prompt-modal');
 const { launchWebAuthFlow } = require('./identity');
 const { createSidePanelState, nextSidePanelToggle } = require('./side-panel');
 const { isChromeWebStoreUrl } = require('./webstore-ipc');
@@ -270,7 +271,7 @@ function createExtensionsService({ electron, userDataDir, chromeVersion, isProte
 
   /**
    * Demande l'accord de la personne. `promptWindow` : coquille qui affiche la demande (pont
-   * `onInstallRequest`) ; sans coquille qui la prend, boîte de dialogue native.
+   * `onInstallRequest`) ; sans coquille qui la prend, modale de Lasco (src/prompt-modal).
    */
   async function askConsent({ ctx, win, request }) {
     const target = win && !win.isDestroyed() ? win : BrowserWindow.getFocusedWindow();
@@ -293,14 +294,17 @@ function createExtensionsService({ electron, userDataDir, chromeVersion, isProte
     }
     const texts = ctx.texts || {};
     const detail = request.warnings.map((w) => `• ${w.fallback}`).join('\n');
-    const { response } = await dialog.showMessageBox(target || undefined, {
+    const options = {
       type: 'question',
       buttons: [texts.add || 'Ajouter l’extension', texts.cancel || 'Annuler'],
       defaultId: 1,
       cancelId: 1,
+      primaryId: 0,
+      icon: 'extension',
       message: (texts.title || 'Ajouter « {name} » ?').replace('{name}', request.name),
       detail: detail ? `${texts.canLabel || 'Elle peut :'}\n${detail}` : undefined,
-    });
+    };
+    const { response } = target ? await showLascoPrompt(target, options) : await showLascoPrompt(options);
     return response === 0;
   }
 
