@@ -22,6 +22,12 @@
  *   aucun pont du portail) n'atteint que ses propres canaux (`restrictWebContents`), ni ceux du
  *   portail ni ceux des pages web.
  *
+ * - une page d'extension (`chrome-extension://<id>/…` : panneau latéral, popup, options) atteint
+ *   aussi les canaux du routeur d'`electron-chrome-extensions` (`extensionChannels`), seulement
+ *   au nom de sa propre extension (1er argument = identifiant de l'hôte de la page). Le routeur
+ *   vérifie ensuite l'extension et ses permissions. Sans eux, tout `chrome.tabs.*`,
+ *   `chrome.windows.*`, `chrome.sidePanel.*` d'une page d'extension renvoyait `undefined`.
+ *
  * Une session est « web » par défaut : toute nouvelle partition d'onglets (profils, extensions…)
  * est donc fermée sans rien faire. Un nouveau canal appelé par une page web s'ajoute avec
  * `allowWebChannels`, et son gestionnaire vérifie lui-même l'onglet émetteur.
@@ -31,18 +37,46 @@ const LISTENER_METHODS = ['on', 'addListener', 'once', 'prependListener', 'prepe
 const HANDLER_METHODS = ['handle', 'handleOnce'];
 const REMOVE_METHODS = ['removeListener', 'off'];
 
+/** Canaux du routeur d'`electron-chrome-extensions` : `(event, extensionId, …)`. */
+const EXTENSION_ROUTER_CHANNELS = ['crx-msg', 'crx-add-listener', 'crx-remove-listener'];
+const EXTENSION_ID_RE = /^[a-p]{32}$/;
+
+/** Page d'une extension qui parle en son propre nom. */
+function isOwnExtensionCall(frameUrl, extensionId) {
+  if (typeof frameUrl !== 'string' || typeof extensionId !== 'string' || !EXTENSION_ID_RE.test(extensionId)) return false;
+  try {
+    const url = new URL(frameUrl);
+    return url.protocol === 'chrome-extension:' && url.hostname === extensionId;
+  } catch (_) {
+    return false;
+  }
+}
+
 /**
  * Décision pure (testable sans Electron).
  * @param {{ channel: string, hasSender: boolean, sessionTrusted: boolean, frameUrl: string | null,
  *   isTrustedFrameUrl: (url: string) => boolean, webChannels: Set<string>,
- *   restrictedChannels?: Set<string> | null }} input
+ *   restrictedChannels?: Set<string> | null, extensionChannels?: Set<string> | null,
+ *   args?: unknown[] }} input
  * @returns {boolean}
  */
-function isIpcAllowed({ channel, hasSender, sessionTrusted, frameUrl, isTrustedFrameUrl, webChannels, restrictedChannels = null }) {
+function isIpcAllowed({
+  channel,
+  hasSender,
+  sessionTrusted,
+  frameUrl,
+  isTrustedFrameUrl,
+  webChannels,
+  restrictedChannels = null,
+  extensionChannels = null,
+  args = [],
+}) {
   // Page restreinte : ses canaux seulement, et toujours depuis une page de confiance.
   if (restrictedChannels) {
     if (!restrictedChannels.has(channel)) return false;
   } else if (webChannels.has(channel)) {
+    return true;
+  } else if (hasSender && extensionChannels && extensionChannels.has(channel) && isOwnExtensionCall(frameUrl, args[0])) {
     return true;
   }
   if (!hasSender || !sessionTrusted) return false;
@@ -65,8 +99,14 @@ function isIpcAllowed({ channel, hasSender, sessionTrusted, frameUrl, isTrustedF
  * @param {{ isTrustedFrameUrl: (url: string) => boolean, webChannels?: Iterable<string>,
  *   log?: (message: string) => void }} options
  */
-function createIpcGate({ isTrustedFrameUrl, webChannels = [], log = (m) => console.warn(m) }) {
+function createIpcGate({
+  isTrustedFrameUrl,
+  webChannels = [],
+  extensionChannels = EXTENSION_ROUTER_CHANNELS,
+  log = (m) => console.warn(m),
+}) {
   const allowedWebChannels = new Set(webChannels);
+  const allowedExtensionChannels = new Set(extensionChannels);
   const trustedSessions = new WeakSet();
   /** webContents id → canaux autorisés (pages restreintes). */
   const restricted = new Map();
@@ -102,9 +142,16 @@ function createIpcGate({ isTrustedFrameUrl, webChannels = [], log = (m) => conso
     return { hasSender: true, sessionTrusted, frameUrl, restrictedChannels };
   }
 
-  function allows(event, channel) {
+  function allows(event, channel, args = []) {
     const info = senderInfo(event);
-    const ok = isIpcAllowed({ channel, ...info, isTrustedFrameUrl, webChannels: allowedWebChannels });
+    const ok = isIpcAllowed({
+      channel,
+      ...info,
+      isTrustedFrameUrl,
+      webChannels: allowedWebChannels,
+      extensionChannels: allowedExtensionChannels,
+      args,
+    });
     if (!ok && !reported.has(channel)) {
       reported.add(channel);
       let origin = 'inconnue';
@@ -120,7 +167,7 @@ function createIpcGate({ isTrustedFrameUrl, webChannels = [], log = (m) => conso
 
   function wrapListener(channel, listener) {
     return function gatedListener(event, ...args) {
-      if (!allows(event, channel)) return undefined;
+      if (!allows(event, channel, args)) return undefined;
       return listener.call(this, event, ...args);
     };
   }
@@ -150,7 +197,7 @@ function createIpcGate({ isTrustedFrameUrl, webChannels = [], log = (m) => conso
       ipcMain[method] = function gatedHandle(channel, handler) {
         if (typeof handler !== 'function') return original.call(this, channel, handler);
         return original.call(this, channel, (event, ...args) => {
-          if (!allows(event, channel)) throw new Error('forbidden');
+          if (!allows(event, channel, args)) throw new Error('forbidden');
           return handler(event, ...args);
         });
       };
@@ -190,4 +237,4 @@ function createIpcGate({ isTrustedFrameUrl, webChannels = [], log = (m) => conso
   };
 }
 
-module.exports = { createIpcGate, isIpcAllowed };
+module.exports = { createIpcGate, isIpcAllowed, EXTENSION_ROUTER_CHANNELS };
