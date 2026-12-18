@@ -925,7 +925,7 @@ function createBrowserTabManager({
           if (webContents && !webContents.isDestroyed()) mediaCapturingWebContents.add(webContents.id);
         },
       });
-      // Partage d'écran (docs/screen-sharing.md) : sélecteur du système sur macOS 15+, sinon celui de Lasco.
+      // Partage d'écran (docs/screen-sharing.md) : sélecteur de Lasco, sans les fenêtres de Lasco.
       installScreenShare(browserSession, {
         pickSource: (request) => openScreenSharePicker({
           site: hostOfOrigin(request.securityOrigin),

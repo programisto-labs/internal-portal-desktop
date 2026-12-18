@@ -8,6 +8,9 @@ const { ipcRenderer } = require('electron');
 
 const CHANNEL = 'lasco-screen-share-picker';
 let selected = '';
+/** Onglet affiché : `screen` (écrans) ou `window` (fenêtres). */
+let tab = 'screen';
+let lastState = null;
 
 function send(action, extra) {
   ipcRenderer.send(CHANNEL, { action, ...(extra || {}) });
@@ -20,8 +23,8 @@ function render(state) {
   document.title = t.title || 'Lasco';
   $('title').textContent = t.title || '';
   $('subtitle').textContent = String(t.subtitle || '').replace('{site}', String(s.site || ''));
-  $('screens-title').textContent = t.screens || '';
-  $('windows-title').textContent = t.windows || '';
+  $('tab-screen').textContent = t.screens || '';
+  $('tab-window').textContent = t.windows || '';
   $('share').textContent = t.share || '';
   $('cancel').textContent = t.cancel || '';
   $('audio-label').textContent = t.audio || '';
@@ -31,12 +34,18 @@ function render(state) {
   $('open-settings').textContent = t.openSettings || '';
 
   const sources = Array.isArray(s.sources) ? s.sources : [];
-  $('empty').hidden = sources.length > 0;
-  $('empty').textContent = t.empty || '';
+  // Pas d'écran listé (rare) : l'onglet des fenêtres.
+  if (tab === 'screen' && !sources.some((src) => src.kind === 'screen')) tab = 'window';
   for (const kind of ['screen', 'window']) {
     const list = $(kind === 'screen' ? 'screens' : 'windows');
     const items = sources.filter((src) => src.kind === kind);
-    $(kind === 'screen' ? 'screens-section' : 'windows-section').hidden = items.length === 0;
+    const shown = kind === tab;
+    $(kind === 'screen' ? 'screens-section' : 'windows-section').hidden = !shown;
+    $(`tab-${kind}`).setAttribute('aria-selected', String(shown));
+    if (shown) {
+      $('empty').hidden = items.length > 0;
+      $('empty').textContent = t.empty || '';
+    }
     list.replaceChildren(
       ...items.map((src) => {
         const button = document.createElement('button');
@@ -64,8 +73,16 @@ function render(state) {
       }),
     );
   }
-  const first = document.querySelector('.source');
+  const first = document.querySelector(`#${tab === 'screen' ? 'screens' : 'windows'} .source`);
   if (first) first.focus();
+}
+
+function showTab(kind) {
+  if (kind === tab) return;
+  tab = kind;
+  // La source choisie reste choisie ; elle n'est juste plus affichée.
+  render(lastState);
+  if (selected) select(selected);
 }
 
 function select(id) {
@@ -87,6 +104,11 @@ window.addEventListener('DOMContentLoaded', () => {
     if (event.key === 'Escape') send('cancel');
     if (event.key === 'Enter' && selected) share();
   });
-  ipcRenderer.on(`${CHANNEL}-state`, (_event, state) => render(state));
+  document.getElementById('tab-screen').addEventListener('click', () => showTab('screen'));
+  document.getElementById('tab-window').addEventListener('click', () => showTab('window'));
+  ipcRenderer.on(`${CHANNEL}-state`, (_event, state) => {
+    lastState = state;
+    render(state);
+  });
   send('ready');
 });

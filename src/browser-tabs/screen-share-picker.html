@@ -31,6 +31,10 @@
   button.primary { background: #0a84ff; color: #fff; }
   button.primary:disabled { opacity: .45; }
   button.action:focus-visible { outline: 2px solid #5ac8fa; outline-offset: 1px; }
+  .tabs { display: flex; gap: 4px; margin: 12px 20px 0; padding: 3px; border-radius: 9px; background: rgba(255,255,255,0.06); align-self: flex-start; }
+  .tab { min-height: 28px; padding: 0 14px; border: 0; border-radius: 7px; background: transparent; color: rgba(255,255,255,0.7); font: inherit; }
+  .tab[aria-selected="true"] { background: rgba(255,255,255,0.14); color: #fff; }
+  .tab:focus-visible { outline: 2px solid #5ac8fa; outline-offset: 1px; }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -43,10 +47,14 @@
     <div id="notice-text"></div>
     <button class="action" id="open-settings" type="button"></button>
   </div>
+  <div class="tabs" role="tablist">
+    <button class="tab" id="tab-screen" type="button" role="tab" aria-selected="true" aria-controls="screens-section"></button>
+    <button class="tab" id="tab-window" type="button" role="tab" aria-selected="false" aria-controls="windows-section"></button>
+  </div>
   <main>
     <p id="empty" hidden></p>
-    <section id="screens-section"><h2 id="screens-title"></h2><div class="grid" id="screens" role="list"></div></section>
-    <section id="windows-section"><h2 id="windows-title"></h2><div class="grid" id="windows" role="list"></div></section>
+    <section id="screens-section" role="tabpanel" aria-labelledby="tab-screen"><div class="grid" id="screens" role="list"></div></section>
+    <section id="windows-section" role="tabpanel" aria-labelledby="tab-window" hidden><div class="grid" id="windows" role="list"></div></section>
   </main>
   <footer>
     <label id="audio-row" hidden><input type="checkbox" id="audio"> <span id="audio-label"></span></label>

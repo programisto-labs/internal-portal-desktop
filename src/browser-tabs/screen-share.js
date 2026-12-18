@@ -7,8 +7,9 @@
  * - Autorisation : Electron 45 envoie la demande au gestionnaire des permissions sous `display-capture`.
  *   Comme Chrome, elle n'est jamais retenue : le choix de l'écran ou de la fenêtre EST le consentement,
  *   demandé à chaque partage. Un site réglé sur « Bloquer » est refusé sans sélecteur.
- * - Choix de la source : sélecteur du système sur macOS 15+ (`useSystemPicker`, ScreenCaptureKit, sans
- *   l'autorisation « Enregistrement de l'écran ») ; ailleurs, le sélecteur de Lasco (screen-share-picker).
+ * - Choix de la source : le sélecteur de Lasco (screen-share-picker), une petite fenêtre modale, sur toutes
+ *   les plateformes. Plus le sélecteur du système sur macOS (`useSystemPicker`) : il recouvrait toute la
+ *   fenêtre de Lasco, et le partage d'une fenêtre choisie n'y aboutissait pas.
  * - Jamais sans geste de la personne, jamais pour un cadre détruit, jamais l'audio du système hors Windows.
  */
 
@@ -70,8 +71,8 @@ function installScreenShare(targetSession, { pickSource, findSource, platform = 
         answer(null);
       });
   };
-  // macOS 15+ : le système affiche son sélecteur et le gestionnaire n'est pas appelé.
-  targetSession.setDisplayMediaRequestHandler(handler, { useSystemPicker: platform === 'darwin' });
+  // Toujours le sélecteur de Lasco (jamais `useSystemPicker`) : voir l'en-tête.
+  targetSession.setDisplayMediaRequestHandler(handler, { useSystemPicker: false });
   return true;
 }
 
