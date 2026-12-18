@@ -53,6 +53,21 @@ describe('isIpcAllowed', () => {
     assert.equal(isIpcAllowed({ ...base, frameUrl: `${PORTAL}/x`, channel: 'w', webChannels: new Set(['w']), restrictedChannels }), false);
     assert.equal(isIpcAllowed({ ...base, sessionTrusted: false, frameUrl: `${PORTAL}/x`, channel: 'exam-mode-attest', restrictedChannels }), false);
   });
+  it('extension page: router channels in its own name only', () => {
+    const ext = 'hehggadaopoacecdllhhajmbjkdcmajg';
+    const other = 'aeblfdkhhhdcdjpifhhbdiojplfjncoa';
+    const page = `chrome-extension://${ext}/codex-work-sidepanel.html`;
+    const web = { ...base, sessionTrusted: false, extensionChannels: new Set(['crx-msg', 'crx-add-listener']) };
+    assert.equal(isIpcAllowed({ ...web, channel: 'crx-msg', frameUrl: page, args: [ext, 'tabs.query'] }), true);
+    assert.equal(isIpcAllowed({ ...web, channel: 'crx-add-listener', frameUrl: page, args: [ext, 'tabs.onUpdated'] }), true);
+    // Au nom d'une autre extension, depuis un site, sans identifiant, autre canal : refusé.
+    assert.equal(isIpcAllowed({ ...web, channel: 'crx-msg', frameUrl: page, args: [other, 'tabs.query'] }), false);
+    assert.equal(isIpcAllowed({ ...web, channel: 'crx-msg', frameUrl: 'https://evil.test/', args: [ext, 'tabs.query'] }), false);
+    assert.equal(isIpcAllowed({ ...web, channel: 'crx-msg', frameUrl: page, args: [] }), false);
+    assert.equal(isIpcAllowed({ ...web, channel: 'history-list', frameUrl: page, args: [ext] }), false);
+    // Page restreinte : jamais.
+    assert.equal(isIpcAllowed({ ...web, channel: 'crx-msg', frameUrl: page, args: [ext], restrictedChannels: new Set(['x']) }), false);
+  });
   it('web channel: allowed from anywhere', () => {
     assert.equal(isIpcAllowed({ ...base, sessionTrusted: false, frameUrl: 'https://evil.test/', channel: 'w', webChannels: new Set(['w']) }), true);
   });
@@ -86,6 +101,21 @@ describe('createIpcGate', () => {
     ipcMain.emit('lasco-pw:field', event(webSession, 'https://site.test/login'));
     ipcMain.emit('crx-msg', event(webSession, 'https://site.test/'));
     assert.deepEqual(seen, ['pw', 'crx']);
+  });
+
+  it('extension pages reach the extension router by default (side panel, popups)', async () => {
+    const { ipcMain, webSession, event } = setup();
+    const ext = 'hehggadaopoacecdllhhajmbjkdcmajg';
+    ipcMain.handle('crx-msg', (_e, _id, name) => `ok:${name}`);
+    const panel = event(webSession, `chrome-extension://${ext}/codex-work-sidepanel.html`);
+    assert.equal(await ipcMain.invoke('crx-msg', panel, ext, 'tabs.query'), 'ok:tabs.query');
+    await assert.rejects(ipcMain.invoke('crx-msg', panel, 'aeblfdkhhhdcdjpifhhbdiojplfjncoa', 'tabs.query'), /forbidden/);
+    await assert.rejects(ipcMain.invoke('crx-msg', event(webSession, 'https://evil.test/'), ext, 'tabs.query'), /forbidden/);
+    const seen = [];
+    ipcMain.on('crx-add-listener', (_e, id, name) => seen.push(`${id}:${name}`));
+    ipcMain.emit('crx-add-listener', panel, ext, 'tabs.onUpdated');
+    ipcMain.emit('crx-add-listener', event(webSession, 'https://evil.test/'), ext, 'tabs.onUpdated');
+    assert.deepEqual(seen, [`${ext}:tabs.onUpdated`]);
   });
 
   it('restrictWebContents limits one page, unrestrict gives it back', async () => {
