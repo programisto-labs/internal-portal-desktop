@@ -241,7 +241,14 @@ function buildConfirmDialog(req) {
   return { title, message: lines.join('\n'), buttons, decisions };
 }
 
-/** Native confirmation through an injected showMessageBox (Electron dialog). */
+/** Pictogram of the Lasco modal for an operation. */
+function confirmIcon(operation) {
+  if (operation === 'shell.run' || operation === 'code.harness_command') return 'terminal';
+  if (String(operation || '').startsWith('code.')) return 'code';
+  return 'files';
+}
+
+/** Confirmation through an injected showMessageBox (Lasco modal, or the Electron dialog). */
 function createConfirm(showMessageBox, getParent) {
   return async (req) => {
     const spec = buildConfirmDialog(req);
@@ -253,6 +260,9 @@ function createConfirm(showMessageBox, getParent) {
       buttons: spec.buttons,
       defaultId: 0, // Refuser is the default
       cancelId: 0,
+      // Lasco modal (src/prompt-modal): « Autoriser » filled, red when it overwrites a file.
+      ...(spec.buttons.length > 1 ? (req.overwrite ? { destructiveId: 1 } : { primaryId: 1 }) : {}),
+      icon: confirmIcon(req.operation),
       noLink: true,
       signal: req.signal,
     };

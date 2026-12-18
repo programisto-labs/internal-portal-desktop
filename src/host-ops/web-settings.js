@@ -151,6 +151,8 @@ function buildEnableDialog({ title, detail }) {
     buttons: ['Annuler', 'Activer'],
     defaultId: 0,
     cancelId: 0,
+    primaryId: 1,
+    icon: 'computer',
     noLink: true,
   };
 }

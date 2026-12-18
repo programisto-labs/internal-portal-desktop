@@ -90,7 +90,7 @@ Dialog: Refuser / Autoriser une fois / Toujours autoriser ce type d'opération. 
 
 - `userId`/`agentId` are asserted by the web app (native cannot verify them); rules are keyed on them, user confirmation shows the agent name.
 - Residual race: a parent directory swapped between the final re-check and the syscall (no `openat`/`renameat` in Node).
-- Dialog abort relies on Electron's `signal` option for `showMessageBox`; timeout/cancel on a still-open dialog is not unit-testable.
+- The confirmation is the Lasco modal (`docs/prompt-modal.md`), native dialog when the window is hidden; `signal` closes either.
 - Chat routing lives in internal-portal: agent tools `host_*`, `requestId` = the model's tool call id, `userId` / `agentId` stamped by the API.
 - Windows/macOS behaviour (case-insensitivity, `link` on exFAT/network volumes falls back to copy) not exercised; automated tests ran on Linux only.
 

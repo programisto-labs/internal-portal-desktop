@@ -9,12 +9,12 @@ const {
   clipboard,
   ClipboardItem,
   shell,
-  dialog,
   Menu,
   nativeTheme,
   net,
   systemPreferences,
 } = require('electron');
+const { showLascoPrompt, permissionIcon } = require('../prompt-modal/prompt-modal');
 const { sanitizeBrowserUrl } = require('./url');
 const { computeSidePanelLayout } = require('../extensions/side-panel');
 const { ensureSystemMediaAccess } = require('../media-permissions');
@@ -382,7 +382,7 @@ function sharedAdblock() {
 /** webContents id d'un onglet web → fenêtre qui l'affiche (pour poser la question dans la bonne fenêtre). */
 const tabWindowGetters = new Map();
 
-async function askSitePermission({ origin, label, webContents }, { privateMode = false } = {}) {
+async function askSitePermission({ origin, label, permission, permissions, webContents }, { privateMode = false } = {}) {
   const getWindow = webContents ? tabWindowGetters.get(webContents.id) : null;
   const candidate = (getWindow && getWindow()) || BrowserWindow.getFocusedWindow();
   const win = candidate && !candidate.isDestroyed() ? candidate : null;
@@ -395,9 +395,11 @@ async function askSitePermission({ origin, label, webContents }, { privateMode =
     buttons: ['Autoriser', 'Bloquer', 'Ignorer'],
     defaultId: 2,
     cancelId: 2,
+    primaryId: 0,
+    icon: permissionIcon(permissions || permission),
     noLink: true,
   };
-  const { response } = win ? await dialog.showMessageBox(win, options) : await dialog.showMessageBox(options);
+  const { response } = win ? await showLascoPrompt(win, options) : await showLascoPrompt(options);
   return ['allow', 'block', 'dismiss'][response] || 'dismiss';
 }
 
@@ -479,7 +481,7 @@ function createBrowserTabManager({
     : profileExternalAppPermissions || sharedExternalAppPermissions();
   const externalApps = createExternalAppLauncher({
     shell,
-    showMessageBox: (...args) => dialog.showMessageBox(...args),
+    showMessageBox: (...args) => showLascoPrompt(...args),
     getApplicationNameForProtocol: (url) => app.getApplicationNameForProtocol(url),
     getParentWindow: () => getMainWindow(),
     permissions: externalAppPermissions,
@@ -1435,17 +1437,17 @@ function createBrowserTabManager({
     } catch (_) {
       host = entry.title || '';
     }
-    dialog
-      .showMessageBox(win, {
-        type: 'warning',
-        message: host ? `La page ${host} ne répond pas` : 'La page ne répond pas',
-        detail: "Vous pouvez attendre qu'elle réponde ou la quitter.",
-        buttons: ['Attendre', 'Quitter la page'],
-        defaultId: 0,
-        cancelId: 0,
-        noLink: true,
-        signal: controller.signal,
-      })
+    showLascoPrompt(win, {
+      type: 'warning',
+      primaryId: 1,
+      message: host ? `La page ${host} ne répond pas` : 'La page ne répond pas',
+      detail: "Vous pouvez attendre qu'elle réponde ou la quitter.",
+      buttons: ['Attendre', 'Quitter la page'],
+      defaultId: 0,
+      cancelId: 0,
+      noLink: true,
+      signal: controller.signal,
+    })
       .then(({ response }) => {
         // L'arrêt du processus affiche ensuite « Cet onglet a planté » (render-process-gone).
         if (response === 1 && !wc.isDestroyed()) wc.forcefullyCrashRenderer();
@@ -3625,12 +3627,14 @@ function createBrowserTabManager({
       buttons: ['Effacer', 'Annuler'],
       defaultId: 1,
       cancelId: 1,
+      destructiveId: 0,
+      icon: 'trash',
       message: 'Effacer les données de navigation ?',
       detail:
         "Les cookies, le cache et les données des sites ouverts dans les onglets web seront supprimés. Vous serez déconnecté de ces sites. Votre session Lasco n'est pas concernée.",
     };
     const { response } =
-      win && !win.isDestroyed() ? await dialog.showMessageBox(win, options) : await dialog.showMessageBox(options);
+      win && !win.isDestroyed() ? await showLascoPrompt(win, options) : await showLascoPrompt(options);
     if (response !== 0) return { ok: false, cancelled: true };
     const browserSession = getBrowserSession();
     await browserSession.clearStorageData();

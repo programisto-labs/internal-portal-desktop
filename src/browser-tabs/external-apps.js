@@ -168,6 +168,9 @@ function createExternalAppLauncher({
         buttons: [`Ouvrir ${appName}`, 'Annuler'],
         defaultId: 0,
         cancelId: 1,
+        primaryId: 0,
+        icon: 'app',
+        ...(host ? { site: host } : {}),
         message: `Ouvrir ${appName} ?`,
         detail: origin ? `${origin} veut ouvrir cette application.` : 'Cette page veut ouvrir cette application.',
         ...(host
