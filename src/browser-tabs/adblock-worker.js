@@ -8,17 +8,12 @@
 
 const { parentPort } = require('worker_threads');
 const { FiltersEngine, adsAndTrackingLists } = require('@ghostery/adblocker');
-
-const LISTE_FR_URL = 'https://easylist-downloads.adblockplus.org/liste_fr.txt';
-
-async function fetchFilterAsset(url) {
-  const response = await fetch(url);
-  if (!response.ok) throw new Error(`HTTP ${response.status} for ${url}`);
-  return response;
-}
+const { buildFilterLists, createFilterFetch } = require('./adblock-lists');
 
 async function compile() {
-  const engine = await FiltersEngine.fromLists(fetchFilterAsset, [...adsAndTrackingLists, LISTE_FR_URL], {
+  const { urls, fallbacks, optional } = buildFilterLists(adsAndTrackingLists);
+  const fetchFilterAsset = createFilterFetch({ fetchImpl: fetch, fallbacks, optional });
+  const engine = await FiltersEngine.fromLists(fetchFilterAsset, urls, {
     loadNetworkFilters: true,
     loadCosmeticFilters: true,
     enableMutationObserver: true,

@@ -5,7 +5,8 @@ Comme les boucliers de Brave : les onglets web de Lasco bloquent les publicités
 ## Ce qui est bloqué
 
 - **Moteur** : [`@ghostery/adblocker`](https://github.com/ghostery/adblocker) (version figée dans `package.json`).
-- **Listes** : `adsAndTrackingLists` de Ghostery (EasyList, EasyPrivacy, Peter Lowe et les listes uBlock Origin), complétées par [Liste FR](https://github.com/easylist/listefr) pour les sites francophones, dont Leboncoin.
+- **Listes** (`src/browser-tabs/adblock-lists.js`) : EasyList, EasyPrivacy et Peter Lowe (copie de Ghostery), listes uBlock Origin téléchargées chez uBlock (`ublockorigin.github.io`, à jour, avec les listes annuelles depuis `filters-2025.txt`, absentes de la copie de Ghostery ; repli sur la copie de Ghostery si uBlock ne répond pas ; une liste annuelle pas encore publiée est ignorée), [Liste FR](https://github.com/easylist/listefr) pour les sites francophones, et les règles de Lasco.
+- **Règles de Lasco** (`src/browser-tabs/adblock-lasco-filters.js`) : pour un site que les listes publiques ne couvrent pas encore, toujours limitées à leur domaine. Leboncoin : quand il repère un bloqueur, il affiche un second inventaire (unités `LBC_Web_Adblock`) servi par des domaines de contournement que les règles réseau ne voient pas ; ses emplacements (`.liberty-filled`, `.teal-apn`, `#lht-space-ad`, `.googleafs`) sont masqués. Modifier ces règles : augmenter `FILTER_LIST_REVISION` (`adblock.js`).
 - **Filtres réseau** : requête annulée (`cancel`) ou remplacée par une ressource neutre (`redirect`, ex. un `gtag.js` vide) dans `session.webRequest.onBeforeRequest`.
 - **Filtres cosmétiques** : script de cadre de Ghostery (`@ghostery/adblocker-electron-preload`, enregistré par `session.registerPreloadScript`) qui demande au processus principal les styles et scriptlets de la page (`ipcMain.handle('@ghostery/adblocker/inject-cosmetic-filters')`).
 - Jamais : la page elle-même (`mainFrame`), une requête sans onglet (service worker), les filtres `$csp` (l'événement `onHeadersReceived` de la session sert déjà aux Client Hints, `chrome-identity.js`).
@@ -40,6 +41,6 @@ Comme les boucliers de Brave : les onglets web de Lasco bloquent les publicités
 ## Code et tests
 
 - `src/browser-tabs/adblock.js` : réglages, chargement du moteur, filtre réseau, gestionnaires cosmétiques, service partagé par toutes les fenêtres (`sharedAdblock()` de `manager.js`).
-- `src/browser-tabs/adblock-worker.js` : téléchargement et compilation.
-- Tests : `scripts/test-adblock.js` (vrai moteur Ghostery sur une petite liste).
+- `src/browser-tabs/adblock-worker.js` : téléchargement et compilation ; `adblock-lists.js` : listes et replis ; `adblock-lasco-filters.js` : règles de Lasco.
+- Tests : `scripts/test-adblock.js` (vrai moteur Ghostery sur une petite liste, listes et règles de Lasco).
 - Le bloqueur passe par le répartiteur `webRequestHub` de chaque session. Electron accepte un seul écouteur par événement et par session.

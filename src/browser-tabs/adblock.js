@@ -26,7 +26,7 @@ const CHECK_INTERVAL_MS = 60 * 60 * 1000;
 
 const ENGINE_FILE = 'engine.bin';
 const META_FILE = 'engine.json';
-const FILTER_LIST_REVISION = 1;
+const FILTER_LIST_REVISION = 2;
 
 /** Version du moteur : un cache compilé par une autre version est rejeté. */
 function engineVersion() {
