@@ -41,6 +41,25 @@ fenêtre à lui.
 - Elle ne navigue jamais et n'ouvre aucune fenêtre ; elle se ferme avec la fenêtre principale. Le portail la ferme
   quand la colonne de l'appel se rouvre ou à la fin de l'appel.
 
+- Fenêtre restée vide : si le portail n'y dessine rien (`[data-agent-call-pip-root]` vide, ou document vide), elle
+  serait noire avec seulement ses boutons de fenêtre. Desktop la relève toutes les 2 s après 4 s de grâce et la
+  ferme au troisième relevé vide de suite, ou dès que son rendu disparaît (`render-process-gone`). Le portail voit
+  la fermeture (`closed`) et garde l'appel dans la page (`closeWhenEmpty`).
+
+## Pendant un appel
+
+`src/agent-call/portal-call-monitor.js`, relevé toutes les 3 s dans un monde isolé, seulement tant qu'un appel est
+possible (micro ou caméra accordés à une page du portail, partage d'écran, fenêtre d'appel ouverte) :
+
+- **Rythme** : appel en cours (piste vivante lue par un élément audio / vidéo, partage d'écran, ou fenêtre d'appel
+  ouverte) → la fenêtre principale n'est pas ralentie (`setBackgroundThrottling(false)`, comme pendant un tour
+  d'agent, docs/background.md). Ralentie, la page qui fait vivre l'appel et dessine la fenêtre d'appel n'avait plus
+  qu'un minuteur par seconde quand Lasco était masqué ou recouvert, par exemple par l'app qu'on partage.
+- **Partage d'écran** : de `onCaptureStarted` jusqu'à ce que la piste de partage (`getSettings().displaySurface`)
+  disparaisse de la page deux relevés de suite, la fenêtre d'appel est exclue des captures
+  (`setContentProtection(true)`). Partage jamais vu dans la page (aperçu masqué) : gardé tant que l'appel vit, au
+  moins 15 s. Une fenêtre d'appel ouverte pendant un partage est protégée dès sa création.
+
 Test : `scripts/test-agent-call-window.js`.
 
 ## Caméra et partage d'écran

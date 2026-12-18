@@ -1,5 +1,6 @@
 const { app, BrowserWindow, WebContentsView, webContents, clipboard, ipcMain, nativeImage, nativeTheme, dialog, shell, Menu, Notification, screen, Tray, globalShortcut, session, systemPreferences, net, safeStorage } = require('electron');
 const { wireCallWindow, registerCallWindowIpc } = require('./agent-call/call-window');
+const { createPortalCallMonitor } = require('./agent-call/portal-call-monitor');
 const bundledFront = require('./bundled-front');
 // app:// must be privileged before ready. The handler is installed once the bundle is accepted.
 bundledFront.registerPrivilegedScheme();
@@ -1446,6 +1447,27 @@ function setIconSafe(winOrDock, iconPath) {
  * Partage d'écran des appels du portail (fenêtre principale et fenêtre d'appel, même session) : même sélecteur
  * et mêmes règles que les onglets web, pour une page du portail seulement (docs/screen-sharing.md).
  */
+/**
+ * Appel du portail en cours (docs/agent-call-window.md, « Pendant un appel ») : fenêtre principale à plein rythme
+ * pendant l'appel ; fenêtre d'appel exclue des captures pendant un partage d'écran (pas d'effet miroir).
+ */
+let portalCallActive = false;
+const portalCallMonitor = createPortalCallMonitor({
+  onChange: ({ inCall, sharing }) => {
+    portalCallActive = inCall;
+    syncMainWindowPace();
+    for (const child of portalCallMonitor.callWindows()) protectCallWindow(child, sharing);
+  },
+});
+
+function protectCallWindow(child, enabled) {
+  try {
+    if (!child.isDestroyed()) child.setContentProtection(Boolean(enabled));
+  } catch (_) {
+    // plateforme sans protection du contenu
+  }
+}
+
 function installPortalScreenShare(isExamContents) {
   const portalSession = session.fromPartition('persist:portal');
   const contentsOf = (request) => {
@@ -1479,6 +1501,7 @@ function installPortalScreenShare(isExamContents) {
       });
     },
     findSource: findScreenShareSource,
+    onCaptureStarted: (wc) => portalCallMonitor.captureStarted(wc),
   });
 }
 
@@ -2678,7 +2701,13 @@ function createWindow({
   }
 
   // Fenêtre d'appel du portail (docs/agent-call-window.md) : seul cas où une fenêtre s'ouvre depuis la coquille.
-  const callWindowOpen = !VM_MODE && role !== 'private' ? wireCallWindow(win, screen) : () => null;
+  const callWindowOpen = !VM_MODE && role !== 'private' ? wireCallWindow(win, screen, {
+    onCallWindow: (child) => {
+      portalCallMonitor.callWindowOpened(child);
+      // Ouverte pendant un partage d'écran : exclue de la capture dès le départ.
+      if (portalCallMonitor.state().sharing) protectCallWindow(child, true);
+    },
+  }) : () => null;
   win.webContents.setWindowOpenHandler((details) => {
     const callWindow = callWindowOpen(details);
     if (callWindow) return callWindow;
@@ -2750,7 +2779,8 @@ let mainWindowFullPace = false;
 function syncMainWindowPace() {
   const win = mainWindowRef;
   if (!win || win.isDestroyed() || win.webContents.isDestroyed()) return;
-  const fullPace = mainWindowNeedsFullPace(buildTrayView(traySources()));
+  // Appel du portail en cours : la page fait vivre l'appel et la fenêtre d'appel, jamais ralentie.
+  const fullPace = portalCallActive || mainWindowNeedsFullPace(buildTrayView(traySources()));
   if (fullPace === mainWindowFullPace) return;
   mainWindowFullPace = fullPace;
   win.webContents.setBackgroundThrottling(!fullPace);
@@ -4792,6 +4822,7 @@ if (!app.requestSingleInstanceLock()) {
       isPortalUrl: isPortalNavigationUrl,
       systemPreferences,
       refuseDisplayCapture: isExamContents,
+      onMediaGranted: (wc) => portalCallMonitor.mediaGranted(wc),
     });
     installPortalScreenShare(isExamContents);
     // Téléchargements : pages web des onglets et pages du portail (exports CSV, PDF…).

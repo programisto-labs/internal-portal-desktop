@@ -101,6 +101,21 @@ describe('media permissions', () => {
     assert.equal(s.handlers.check(wc, 'media', 'https://app.lascoapp.com', { mediaType: 'video' }), true);
   });
 
+  it('session du portail : micro accordé signalé (suivi de l’appel), jamais un refus', async () => {
+    const s = fakeSession();
+    const granted = [];
+    installPortalMediaPermissions(s, {
+      isPortalUrl: isPortal,
+      platform: 'darwin',
+      onMediaGranted: (wc) => granted.push(wc.id),
+      systemPreferences: { getMediaAccessStatus: (m) => (m === 'camera' ? 'denied' : 'granted'), askForMediaAccess: async () => false },
+    });
+    const wc = { id: 4, isDestroyed: () => false, getURL: () => 'https://app.lascoapp.com/w/ai' };
+    assert.equal(await ask(s.handlers.request, wc, 'media', { mediaTypes: ['audio'] }), true);
+    assert.equal(await ask(s.handlers.request, wc, 'media', { mediaTypes: ['video'] }), false);
+    assert.deepEqual(granted, [4]);
+  });
+
   it('session du portail : caméra refusée hors portail', async () => {
     const s = fakeSession();
     installPortalMediaPermissions(s, {

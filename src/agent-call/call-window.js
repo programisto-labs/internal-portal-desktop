@@ -18,6 +18,15 @@ const CALL_HOST_FOCUSED_INVOKE = 'call-window-host-focused';
 const SIZE = { width: 360, height: 560 };
 const MIN = { width: 220, height: 140 };
 const MARGIN = 24;
+/** Garde contre une fenêtre restée vide (docs/agent-call-window.md) : délai avant le premier relevé, rythme, seuil. */
+const EMPTY_CHECK = Object.freeze({ graceMs: 4000, intervalMs: 2000, strikes: 3 });
+const EMPTY_CHECK_WORLD_ID = 1210;
+/** Le portail dessine l'appel dans `[data-agent-call-pip-root]` ; sans lui, tout contenu du document compte. */
+const CALL_WINDOW_CONTENT_SCRIPT = `(() => {
+  const root = document.querySelector('[data-agent-call-pip-root]');
+  if (root) return root.childElementCount > 0;
+  return Boolean(document.body && document.body.childElementCount > 0);
+})()`;
 
 function isCallWindowRequest({ url, frameName }) {
   return frameName === AGENT_CALL_FRAME_NAME && (!url || url === 'about:blank');
@@ -69,11 +78,77 @@ function callWindowOptions(screen, parentBounds, platform = process.platform) {
   };
 }
 
+/** Relevés de suite sans contenu : la fenêtre est fermée au seuil (`EMPTY_CHECK.strikes`). */
+function nextEmptyStrikes(strikes, hasContent) {
+  return hasContent === true ? 0 : strikes + 1;
+}
+
+/**
+ * Une fenêtre d'appel ne montre que ce que le portail y dessine. S'il n'y dessine rien (il a ouvert la fenêtre puis
+ * remis l'appel dans la page, sa page s'est rechargée, son rendu a planté), elle resterait noire, avec seulement ses
+ * boutons de fenêtre : elle est fermée. Le portail le voit (`closed`) et garde l'appel dans la page.
+ */
+function closeWhenEmpty(child, { timers = { setTimeout, clearTimeout, setInterval, clearInterval }, check = EMPTY_CHECK } = {}) {
+  let strikes = 0;
+  let interval = null;
+  let busy = false;
+  const stopChecks = () => {
+    if (interval) timers.clearInterval(interval);
+    interval = null;
+  };
+  const close = () => {
+    stopChecks();
+    if (!child.isDestroyed()) child.destroy();
+  };
+  const hasContent = async () => {
+    const wc = child.webContents;
+    if (!wc || wc.isDestroyed()) return false;
+    try {
+      const result = await wc.executeJavaScriptInIsolatedWorld(EMPTY_CHECK_WORLD_ID, [{ code: CALL_WINDOW_CONTENT_SCRIPT }]);
+      return result === true;
+    } catch (_) {
+      return null; // relevé impossible (chargement) : ni plein ni vide
+    }
+  };
+  const runCheck = async () => {
+    if (busy || child.isDestroyed()) return;
+    busy = true;
+    try {
+      const content = await hasContent();
+      if (content === null) return;
+      strikes = nextEmptyStrikes(strikes, content);
+      if (strikes >= check.strikes) close();
+    } finally {
+      busy = false;
+    }
+  };
+  const unref = (handle) => {
+    if (handle && typeof handle.unref === 'function') handle.unref();
+    return handle;
+  };
+  const start = unref(timers.setTimeout(() => {
+    if (child.isDestroyed()) return;
+    void runCheck();
+    interval = unref(timers.setInterval(() => {
+      if (child.isDestroyed()) stopChecks();
+      else void runCheck();
+    }, check.intervalMs));
+  }, check.graceMs));
+  child.once('closed', () => {
+    if (typeof timers.clearTimeout === 'function') timers.clearTimeout(start);
+    stopChecks();
+  });
+  // Le rendu de la page a disparu : la fenêtre n'a plus rien à montrer.
+  if (child.webContents) child.webContents.once('render-process-gone', close);
+  return { runCheck, close };
+}
+
 /**
  * Branche la fenêtre d'appel sur la fenêtre principale : seul ce nom de cadre est autorisé (le reste suit le
  * gestionnaire habituel), niveau « flottant » sur tous les bureaux, fermée avec la fenêtre principale.
+ * `onCallWindow(child)` : fenêtre créée (suivi de l'appel, docs/agent-call-window.md).
  */
-function wireCallWindow(win, screen) {
+function wireCallWindow(win, screen, { onCallWindow, emptyCheck = closeWhenEmpty } = {}) {
   // Focus de la fenêtre elle-même (pas d'une vue native à l'intérieur) : le portail ouvre la fenêtre d'appel quand
   // la personne part dans une autre app ou une autre fenêtre, comme Meet (docs/agent-call-window.md).
   const sendFocus = (focused) => {
@@ -100,6 +175,14 @@ function wireCallWindow(win, screen) {
     };
     win.once('closed', closeChild);
     child.once('closed', () => win.removeListener('closed', closeChild));
+    if (typeof emptyCheck === 'function') emptyCheck(child);
+    if (typeof onCallWindow === 'function') {
+      try {
+        onCallWindow(child);
+      } catch (_) {
+        // jamais bloquant
+      }
+    }
   });
   return (details) =>
     isCallWindowRequest(details)
@@ -127,4 +210,8 @@ module.exports = {
   callWindowBounds,
   callWindowOptions,
   wireCallWindow,
+  closeWhenEmpty,
+  nextEmptyStrikes,
+  EMPTY_CHECK,
+  CALL_WINDOW_CONTENT_SCRIPT,
 };

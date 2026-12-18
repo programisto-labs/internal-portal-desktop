@@ -2,7 +2,15 @@
 
 const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
-const { canShareDisplay, isShareableOrigin, pickedStreams, displayCaptureAllowed } = require('../src/browser-tabs/screen-share-rules');
+const {
+  canShareDisplay,
+  isShareableOrigin,
+  pickedStreams,
+  displayCaptureAllowed,
+  shareableSources,
+  needsScreenRecordingPermission,
+  sameSource,
+} = require('../src/browser-tabs/screen-share-rules');
 const { installScreenShare } = require('../src/browser-tabs/screen-share');
 const { createSitePermissionStore, createSitePermissionHandlers } = require('../src/browser-tabs/site-permissions');
 const { pickerTexts } = require('../src/browser-tabs/screen-share-texts');
@@ -35,6 +43,35 @@ describe('partage d’écran : règles (docs/screen-sharing.md)', () => {
     );
   });
 
+  it('une fenêtre choisie est partagée, même relue sous un autre indice ; jamais une autre', () => {
+    const choice = { id: 'window:4242:0', kind: 'window' };
+    assert.deepEqual(pickedStreams({ request: req(), choice, source: { id: 'window:4242:0' }, platform: 'darwin' }), { video: { id: 'window:4242:0' } });
+    assert.deepEqual(pickedStreams({ request: req(), choice, source: { id: 'window:4242:1' }, platform: 'darwin' }), { video: { id: 'window:4242:1' } });
+    assert.equal(pickedStreams({ request: req(), choice, source: { id: 'window:4243:0' }, platform: 'darwin' }), null);
+    assert.equal(sameSource('screen:1:0', 'screen:1:1'), false);
+    assert.equal(sameSource('window:12:0', 'window:12:3'), true);
+  });
+
+  it('jamais une fenêtre de Lasco dans la liste (effet miroir), les écrans et les autres apps oui', () => {
+    const sources = [
+      { id: 'screen:1:0', name: 'Écran 1' },
+      { id: 'window:100:0', name: 'Lasco' },
+      { id: 'window:101:0', name: 'Réunion de Florian' },
+      { id: 'window:200:0', name: 'Notes' },
+      { id: 'tab:3', name: 'bizarre' },
+    ];
+    const kept = shareableSources(sources, { ownSourceIds: ['window:100:0', 'window:101:1'] });
+    assert.deepEqual(kept.map((s) => s.id), ['screen:1:0', 'window:200:0']);
+    assert.deepEqual(shareableSources(null), []);
+  });
+
+  it('bandeau « Enregistrement de l’écran » : macOS sans l’autorisation seulement', () => {
+    assert.equal(needsScreenRecordingPermission('darwin', 'denied'), true);
+    assert.equal(needsScreenRecordingPermission('darwin', 'not-determined'), true);
+    assert.equal(needsScreenRecordingPermission('darwin', 'granted'), false);
+    assert.equal(needsScreenRecordingPermission('win32', 'denied'), false);
+  });
+
   it('permission display-capture : jamais retenue, refusée si le site ou le défaut bloque', () => {
     assert.equal(displayCaptureAllowed({ origin: 'https://meet.google.com', stored: null, defaultDecision: null }), true);
     assert.equal(displayCaptureAllowed({ origin: 'https://meet.google.com', stored: 'block' }), false);
@@ -59,13 +96,22 @@ describe('partage d’écran : gestionnaire de session', () => {
   }
   const call = (s, request) => new Promise((resolve) => s.handler(request, resolve));
 
-  it('sélecteur système sur macOS, celui de Lasco ailleurs', () => {
-    const mac = fakeSession();
-    installScreenShare(mac, { platform: 'darwin', pickSource: async () => null, findSource: async () => null });
-    assert.deepEqual(mac.opts, { useSystemPicker: true });
-    const win = fakeSession();
-    installScreenShare(win, { platform: 'win32', pickSource: async () => null, findSource: async () => null });
-    assert.deepEqual(win.opts, { useSystemPicker: false });
+  it('le sélecteur de Lasco partout, jamais celui du système (macOS compris)', () => {
+    for (const platform of ['darwin', 'win32', 'linux']) {
+      const s = fakeSession();
+      installScreenShare(s, { platform, pickSource: async () => null, findSource: async () => null });
+      assert.deepEqual(s.opts, { useSystemPicker: false }, platform);
+    }
+  });
+
+  it('macOS : une fenêtre d’une autre app choisie est partagée de bout en bout', async () => {
+    const s = fakeSession();
+    installScreenShare(s, {
+      platform: 'darwin',
+      pickSource: async () => ({ id: 'window:777:0', kind: 'window' }),
+      findSource: async () => ({ id: 'window:777:0', name: 'Notes' }),
+    });
+    assert.deepEqual(await call(s, req()), { video: { id: 'window:777:0', name: 'Notes' } });
   });
 
   it('partage la source choisie ; annuler ou une demande sans geste ne partage rien', async () => {

@@ -104,7 +104,7 @@ function requestingUrlOf(webContents, details) {
  * Session du portail : micro, caméra et partage d'écran pour le portail seulement, le reste inchangé.
  * @param {(webContents: import('electron').WebContents) => boolean} [options.refuseDisplayCapture]
  */
-function installPortalMediaPermissions(targetSession, { isPortalUrl, systemPreferences, refuseDisplayCapture, platform = process.platform }) {
+function installPortalMediaPermissions(targetSession, { isPortalUrl, systemPreferences, refuseDisplayCapture, onMediaGranted, platform = process.platform }) {
   const displayCaptureAllowed = (webContents, url) => {
     if (!url || !isPortalUrl(url)) return false;
     try {
@@ -127,7 +127,20 @@ function installPortalMediaPermissions(targetSession, { isPortalUrl, systemPrefe
       callback(false);
       return;
     }
-    ensureSystemAccessFor(systemPreferences, details, platform).then(callback, () => callback(false));
+    ensureSystemAccessFor(systemPreferences, details, platform).then(
+      (granted) => {
+        // Micro ou caméra du portail : un appel commence peut-être (suivi de l'appel, docs/agent-call-window.md).
+        if (granted && typeof onMediaGranted === 'function') {
+          try {
+            onMediaGranted(webContents);
+          } catch (_) {
+            // jamais bloquant
+          }
+        }
+        callback(granted);
+      },
+      () => callback(false),
+    );
   });
   targetSession.setPermissionCheckHandler((webContents, permission, requestingOrigin, details) => {
     if (permission === 'display-capture') return displayCaptureAllowed(webContents, requestingOrigin);

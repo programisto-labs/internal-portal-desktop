@@ -1,14 +1,17 @@
 'use strict';
 
 /**
- * Sélecteur de Lasco pour le partage d'écran (docs/screen-sharing.md), quand le système n'a pas le sien
- * (Windows, Linux, macOS avant 15) : écrans et fenêtres avec leur miniature, « Partager » / « Annuler ».
- * Une demande à la fois ; la fenêtre se ferme sur un choix, Échap, ou la fermeture de l'onglet.
+ * Sélecteur de Lasco pour le partage d'écran (docs/screen-sharing.md), sur toutes les plateformes : petite
+ * fenêtre modale, écrans et fenêtres avec leur miniature, « Partager » / « Annuler ». Les fenêtres de Lasco
+ * lui-même n'y sont jamais (effet miroir). macOS sans l'autorisation « Enregistrement de l'écran » : bandeau et
+ * bouton vers les Réglages Système. Une demande à la fois ; la fenêtre se ferme sur un choix, Échap, ou la
+ * fermeture de l'onglet.
  */
 
 const path = require('path');
 const { BrowserWindow, desktopCapturer, ipcMain, systemPreferences, shell } = require('electron');
 const { pickerTexts } = require('./screen-share-texts');
+const { shareableSources, needsScreenRecordingPermission, windowNumberOf } = require('./screen-share-rules');
 
 const CHANNEL = 'lasco-screen-share-picker';
 const THUMBNAIL = { width: 320, height: 180 };
@@ -31,9 +34,31 @@ function installIpc() {
   });
 }
 
-async function listSources() {
-  const sources = await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: THUMBNAIL, fetchWindowIcons: false });
-  return sources;
+/** Identifiants de capture des fenêtres de Lasco (principale, d'appel, détachées, sélecteur). */
+function ownWindowSourceIds() {
+  const ids = [];
+  for (const win of BrowserWindow.getAllWindows()) {
+    try {
+      if (!win.isDestroyed()) ids.push(win.getMediaSourceId());
+    } catch (_) {
+      // fenêtre en cours de fermeture
+    }
+  }
+  return ids;
+}
+
+async function listSources(thumbnailSize = THUMBNAIL) {
+  const sources = await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize, fetchWindowIcons: false });
+  return shareableSources(sources, { ownSourceIds: ownWindowSourceIds() });
+}
+
+function screenRecordingStatus() {
+  if (process.platform !== 'darwin') return 'granted';
+  try {
+    return systemPreferences.getMediaAccessStatus('screen');
+  } catch (_) {
+    return 'unknown';
+  }
 }
 
 /**
@@ -49,8 +74,8 @@ async function openScreenSharePicker({ site, audioAvailable, parentWindow, local
   if (current) current.finish(null);
   const sources = await listSources();
   const known = new Map(sources.map((s) => [s.id, s]));
-  const needsScreenPermission =
-    process.platform === 'darwin' && systemPreferences.getMediaAccessStatus('screen') !== 'granted';
+  // Relu après la liste : la première lecture des sources fait poser la question par macOS.
+  const needsScreenPermission = needsScreenRecordingPermission(process.platform, screenRecordingStatus());
 
   return new Promise((resolve) => {
     const win = new BrowserWindow({
@@ -112,10 +137,20 @@ async function openScreenSharePicker({ site, audioAvailable, parentWindow, local
   });
 }
 
-/** Source desktopCapturer à jour pour un identifiant choisi (relu au moment du partage). */
+/**
+ * Source desktopCapturer à jour pour un identifiant choisi (relu au moment du partage). Une fenêtre se retrouve par
+ * son numéro : l'indice de fin de l'identifiant (`window:<numéro>:<indice>`) peut changer d'une lecture à l'autre.
+ */
 async function findScreenShareSource(id) {
-  const sources = await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 0, height: 0 } });
-  return sources.find((s) => s.id === id) || null;
+  const sources = await listSources({ width: 0, height: 0 });
+  return findSourceById(sources, id);
 }
 
-module.exports = { openScreenSharePicker, findScreenShareSource };
+function findSourceById(sources, id) {
+  const exact = sources.find((s) => s.id === id);
+  if (exact || !String(id).startsWith('window:')) return exact || null;
+  const number = windowNumberOf(id);
+  return (number && sources.find((s) => windowNumberOf(s.id) === number)) || null;
+}
+
+module.exports = { openScreenSharePicker, findScreenShareSource, findSourceById };
