@@ -65,3 +65,12 @@ En plus de l'existant : suggestions du correcteur orthographique et « Ajouter a
 ## Tests
 
 `scripts/test-site-permissions.js`, `scripts/test-page-errors.js`.
+
+## Position sur macOS
+
+La position vient de Core Location. L'app doit déclarer `NSLocationUsageDescription` (et
+`NSLocationWhenInUseUsageDescription`) dans son Info.plist et le droit
+`com.apple.security.personal-information.location` du runtime renforcé (`build/entitlements.mac.plist`) :
+sans eux, macOS refuse sans rien demander et le site attend sa position indéfiniment, même autorisé dans Lasco.
+Au premier site autorisé, macOS demande l'accès pour Lasco (Réglages Système > Confidentialité et
+sécurité > Service de localisation). Vérifié par `scripts/test-site-permissions.js`.
