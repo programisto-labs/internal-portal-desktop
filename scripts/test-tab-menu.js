@@ -66,3 +66,27 @@ describe('« Incruster l’onglet »', () => {
     assert.ok(byLabel(template, "Incruster l'onglet"));
   });
 });
+
+describe("groupes d'onglets", () => {
+  it('garde les entrées de groupe, refuse un identifiant inventé, borne la liste', () => {
+    const adds = Array.from({ length: 8 }, (_, i) => `group-add:g_abcdef${i}0`);
+    const list = normalizeMenuActions(['reload', 'group-new', ...adds, 'group-add:<script>', 'group-remove', 'close']);
+    assert.deepEqual(list.slice(0, 2), ['reload', 'group-new']);
+    assert.equal(list.filter((a) => a.startsWith('group-add:')).length, 6);
+    assert.ok(!list.includes('group-add:<script>'));
+    assert.ok(list.includes('group-remove'));
+  });
+
+  it('prend le nom du groupe donné par la page, sinon un libellé par défaut', () => {
+    const seen = [];
+    const template = buildTabMenuTemplate({
+      tabId: 't1',
+      actions: ['group-add:g_abcdef12', 'group-add:g_abcdef34'],
+      labels: { 'group-add:g_abcdef12': 'Ajouter au groupe « Clients »' },
+      onAction: (a) => seen.push(a),
+    });
+    byLabel(template, 'Ajouter au groupe « Clients »').click();
+    assert.deepEqual(seen, ['group-add:g_abcdef12']);
+    assert.ok(byLabel(template, 'Ajouter au groupe'));
+  });
+});

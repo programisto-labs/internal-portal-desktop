@@ -23,8 +23,26 @@ const TAB_SOUND_ACTIONS = Object.freeze(['mute', 'unmute']);
 /** « Incruster l'onglet » (docs/picture-in-picture.md) : seulement quand la page le demande. */
 const TAB_PIP_ACTIONS = Object.freeze(['picture-in-picture']);
 
-/** Onglets épinglés : seulement quand la page les demande (docs/pinned-tabs.md). */
-const TAB_PIN_ACTIONS = Object.freeze(['pin', 'unpin', 'pinned-url']);
+/**
+ * Onglets épinglés et favoris : seulement quand la page les demande (docs/pinned-tabs.md).
+ * Les favoris, au même endroit que l'épingle : avec les onglets à gauche, ils en tiennent lieu.
+ */
+const TAB_PIN_ACTIONS = Object.freeze(['favorite-add', 'favorite-remove', 'pin', 'unpin', 'pinned-url']);
+
+/** Onglets côte à côte : seulement quand la page les demande. */
+const TAB_SPLIT_ACTIONS = Object.freeze(['split', 'unsplit', 'agent-beside']);
+
+/**
+ * Groupes d'onglets : seulement quand la page les demande. `group-add:<id>` ajoute l'onglet à un
+ * groupe ouvert ; son libellé (nom du groupe) vient de la page.
+ */
+const TAB_GROUP_ACTIONS = Object.freeze(['group-new', 'group-remove']);
+const GROUP_ADD_ACTION = /^group-add:g_[A-Za-z0-9]{6,32}$/;
+const MAX_GROUP_ADD_ACTIONS = 6;
+
+function isGroupAction(action) {
+  return TAB_GROUP_ACTIONS.includes(action) || GROUP_ADD_ACTION.test(action);
+}
 
 const TAB_MENU_ACTION_SET = new Set([
   ...TAB_MENU_ACTIONS,
@@ -32,6 +50,8 @@ const TAB_MENU_ACTION_SET = new Set([
   ...TAB_SOUND_ACTIONS,
   ...TAB_PIP_ACTIONS,
   ...TAB_PIN_ACTIONS,
+  ...TAB_SPLIT_ACTIONS,
+  ...TAB_GROUP_ACTIONS,
 ]);
 
 const DEFAULT_LABELS = Object.freeze({
@@ -45,9 +65,17 @@ const DEFAULT_LABELS = Object.freeze({
   'close-right': 'Fermer les onglets à droite',
   detach: 'Détacher dans une nouvelle fenêtre',
   attach: 'Rattacher à la fenêtre principale',
+  'favorite-add': 'Ajouter aux favoris…',
+  'favorite-remove': 'Retirer des favoris',
   pin: 'Épingler',
   unpin: "Détacher l'épingle",
   'pinned-url': "Revenir à l'URL épinglée",
+  split: "Afficher côte à côte avec l'onglet actif",
+  unsplit: 'Séparer',
+  'agent-beside': "Afficher l'agent à côté",
+  'group-new': 'Ajouter à un nouveau groupe',
+  'group-remove': 'Retirer du groupe',
+  'group-add': 'Ajouter au groupe',
 });
 
 /**
@@ -84,7 +112,15 @@ function normalizeMenuActions(actions) {
   // Window actions are only added by resolveWindowMenuActions.
   const seen = new Set();
   const out = [];
+  let groupAdds = 0;
   for (const action of source) {
+    if (typeof action === 'string' && GROUP_ADD_ACTION.test(action) && !seen.has(action)) {
+      if (groupAdds >= MAX_GROUP_ADD_ACTIONS) continue;
+      groupAdds += 1;
+      seen.add(action);
+      out.push(action);
+      continue;
+    }
     if (TAB_MENU_ACTION_SET.has(action) && !seen.has(action)) {
       seen.add(action);
       out.push(action);
@@ -97,6 +133,7 @@ function normalizeMenuActions(actions) {
 function resolveLabel(action, labels) {
   const custom = labels && typeof labels === 'object' ? labels[action] : null;
   if (typeof custom === 'string' && custom.trim() && custom.length <= 80) return custom.trim();
+  if (GROUP_ADD_ACTION.test(action)) return DEFAULT_LABELS['group-add'];
   return DEFAULT_LABELS[action];
 }
 
@@ -104,6 +141,8 @@ function resolveLabel(action, labels) {
 function menuGroup(action) {
   if (TAB_WINDOW_ACTIONS.includes(action)) return 'window';
   if (TAB_PIN_ACTIONS.includes(action)) return 'pin';
+  if (isGroupAction(action)) return 'group';
+  if (TAB_SPLIT_ACTIONS.includes(action)) return 'split';
   if (action === 'close' || action === 'close-others' || action === 'close-right') return 'close';
   return 'page';
 }
@@ -142,6 +181,9 @@ module.exports = {
   TAB_WINDOW_ACTIONS,
   TAB_SOUND_ACTIONS,
   TAB_PIN_ACTIONS,
+  TAB_SPLIT_ACTIONS,
+  TAB_GROUP_ACTIONS,
+  isGroupAction,
   resolveWindowMenuActions,
   normalizeMenuActions,
   buildTabMenuTemplate,

@@ -152,6 +152,21 @@ const SLEEP_PROBE_TIMEOUT_MS = 2000;
 const mediaCapturingWebContents = new Set();
 
 /** `https://meet.google.com` → `meet.google.com` (affiché dans le sélecteur de partage d'écran). */
+
+/** Barre de défilement des pages web : pouce arrondi semi-transparent, sans piste (lisible sur fond clair ou sombre). */
+const THIN_SCROLLBAR_CSS = `
+::-webkit-scrollbar { width: 10px; height: 10px; background: transparent; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; border: 0; }
+::-webkit-scrollbar-thumb {
+  background-color: rgba(128, 128, 128, 0.45);
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background-clip: content-box;
+  min-height: 32px;
+}
+::-webkit-scrollbar-thumb:hover { background-color: rgba(128, 128, 128, 0.65); }
+`;
+
 function hostOfOrigin(origin) {
   try {
     return new URL(String(origin || '')).host;
@@ -1052,12 +1067,23 @@ function createBrowserTabManager({
     return { x: 0, y: 0, width, height };
   }
 
+  function applyRadius(view) {
+    if (!view || typeof view.setBorderRadius !== 'function') return;
+    try {
+      view.setBorderRadius(lastRadius);
+    } catch (_) {
+      // vue détruite
+    }
+  }
+
   function applyBounds(view) {
     if (!view || isFloatingView(view)) return;
+    applyRadius(view);
     const fullscreenEntry = entryOfView(view);
     if (fullscreenEntry && fullscreenEntry.htmlFullscreen) {
       const full = fullWindowBounds();
       if (full) {
+        if (typeof view.setBorderRadius === 'function') view.setBorderRadius(0);
         view.setBounds(full);
         view.setVisible(true);
         layoutExtensionSidePanel();
@@ -1465,7 +1491,12 @@ function createBrowserTabManager({
     notifyExtensions('onTabCreated', wc);
     tabWindowGetters.set(webContentsId, getMainWindow);
     // Mode apprentissage : le runtime de la page repart éteint à chaque document (docs/demonstration.md).
-    wc.on('dom-ready', () => demonstration.onTabReady(tabId));
+    wc.on('dom-ready', () => {
+      demonstration.onTabReady(tabId);
+      // Barre de défilement fine, comme les pages du portail, au lieu de la barre classique de Chromium
+      // (large, piste bordée). Feuille « user » : un site qui dessine la sienne la garde.
+      wc.insertCSS(THIN_SCROLLBAR_CSS, { cssOrigin: 'user' }).catch(() => {});
+    });
     // Requêtes bloquées par le bloqueur : comptées par page, état poussé au plus deux fois par seconde.
     adblock.trackTab(webContentsId, () => {
       const entry = tabs.get(tabId);
@@ -2087,8 +2118,20 @@ function createBrowserTabManager({
 
     view.webContents.setUserAgent(userAgent);
     entry.identityPending = true;
+    // Connexion au site ouverte pendant l'étape d'identité (about:blank + CDP) : DNS et TLS ne
+    // s'ajoutent plus à la suite, la page part sur une connexion prête.
+    preconnect(view.webContents, initialUrl);
     void loadWithChromeIdentity(entry);
     return entry;
+  }
+
+  function preconnect(wc, url) {
+    try {
+      if (!/^https?:\/\//i.test(url || '') || !wc.session || typeof wc.session.preconnect !== 'function') return;
+      wc.session.preconnect({ url, numSockets: 1 });
+    } catch (_) {
+      // simple accélération : jamais bloquant
+    }
   }
 
   /**
@@ -3276,6 +3319,8 @@ function createBrowserTabManager({
     return { ok: true };
   }
 
+  let lastRadius = 0;
+
   function setBounds(bounds) {
     if (
       !bounds ||
@@ -3307,6 +3352,12 @@ function createBrowserTabManager({
       hideFieldPopovers();
     }
     lastBounds = nextBounds;
+    // Coins arrondis demandés par la page (onglets à gauche : la page est une carte arrondie).
+    const radius = Number.isFinite(bounds.radius) ? Math.min(32, Math.max(0, Math.round(bounds.radius))) : 0;
+    if (radius !== lastRadius) {
+      lastRadius = radius;
+      for (const entry of tabs.values()) applyRadius(entry.view);
+    }
     if (viewsVisible && activeTabId) {
       const entry = tabs.get(activeTabId);
       if (entry) applyBounds(entry.view);
