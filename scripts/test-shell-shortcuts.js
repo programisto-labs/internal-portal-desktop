@@ -128,3 +128,11 @@ test('relays the tab search (⌘⇧A / Ctrl+Shift+A), not ⌘A (select all)', ()
   assert.equal(mac({ key: 'a', meta: true, shift: true, alt: true }), null);
   assert.equal(win({ key: 'a', meta: true, shift: true }), null);
 });
+
+test('relays side by side (⌘⇧\\) and the agent beside the page (⌘⇧E)', () => {
+  assert.equal(mac({ key: '|', code: 'Backslash', meta: true, shift: true }), 'toggle-split');
+  assert.equal(win({ key: '|', code: 'Backslash', control: true, shift: true }), 'toggle-split');
+  assert.equal(mac({ key: 'E', code: 'KeyE', meta: true, shift: true }), 'agent-beside');
+  assert.equal(win({ key: 'E', code: 'KeyE', control: true, shift: true }), 'agent-beside');
+  assert.equal(mac({ key: 'e', code: 'KeyE', meta: true }), null);
+});

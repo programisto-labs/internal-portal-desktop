@@ -14,6 +14,13 @@ const APP_MENU_COMMANDS = Object.freeze([
   'toggle-sidebar',
   'single-tab-mode-off',
   'single-tab-mode-on',
+  // Disposition de la coquille (essai) : onglets, conversations, navigation.
+  'layout-tabs-horizontal',
+  'layout-tabs-vertical',
+  'layout-assistant-left',
+  'layout-assistant-right',
+  'layout-nav-sidebar',
+  'layout-nav-rail',
   // Présentation > Zoom quand la page sait zoomer l'onglet actif (docs/zoom-and-pdf.md).
   'zoom-in',
   'zoom-out',
@@ -30,6 +37,15 @@ function normalizeAppMenuState(input) {
     assistantOpen: input.assistantOpen === true,
     sidebarVisible: input.sidebarVisible !== false,
     singleTabMode: input.singleTabMode === true,
+    // `layout` absent : portail sans dispositions, pas de sous-menu.
+    layout:
+      input.layout && typeof input.layout === 'object'
+        ? {
+            tabs: input.layout.tabs === 'vertical' ? 'vertical' : 'horizontal',
+            assistantSide: input.layout.assistantSide === 'right' ? 'right' : 'left',
+            nav: input.layout.nav === 'rail' ? 'rail' : 'sidebar',
+          }
+        : null,
     // La page zoome l'onglet actif (page du portail ou page web), pas toute la fenêtre.
     pageZoom: input.pageZoom === true,
   };
@@ -89,7 +105,30 @@ function buildWindowMenuItems({ isMac, state, send }) {
       enabled,
       click: () => send('single-tab-mode-on'),
     },
+    ...(s.layout ? [{ type: 'separator' }, buildLayoutSubmenu({ layout: s.layout, assistantEnabled: s.assistantEnabled, enabled, send })] : []),
   ];
+}
+
+/** « Disposition » : mêmes choix que le menu ☰ > Disposition de la page. */
+function buildLayoutSubmenu({ layout, assistantEnabled, enabled, send }) {
+  const radio = (label, checked, command) => ({ label, type: 'radio', checked, enabled, click: () => send(command) });
+  return {
+    label: 'Disposition',
+    submenu: [
+      radio('Onglets en haut', layout.tabs === 'horizontal', 'layout-tabs-horizontal'),
+      radio('Onglets à gauche', layout.tabs === 'vertical', 'layout-tabs-vertical'),
+      ...(assistantEnabled
+        ? [
+            { type: 'separator' },
+            radio('Conversations à gauche', layout.assistantSide === 'left', 'layout-assistant-left'),
+            radio('Conversations à droite', layout.assistantSide === 'right', 'layout-assistant-right'),
+          ]
+        : []),
+      { type: 'separator' },
+      radio('Barre latérale', layout.nav === 'sidebar', 'layout-nav-sidebar'),
+      radio("Barre d'icônes", layout.nav === 'rail', 'layout-nav-rail'),
+    ],
+  };
 }
 
 /**
