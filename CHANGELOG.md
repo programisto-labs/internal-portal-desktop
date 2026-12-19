@@ -1,5 +1,17 @@
 # Changelog
 
+## [2.34.0](https://github.com/programisto-labs/internal-portal-desktop/compare/v2.33.1...v2.34.0) (2026-12-19)
+
+
+### Nouveautés
+
+* **shell:** fenêtre de l'agent, favoris au clic droit d'un onglet, raccourcis de disposition ([#234](https://github.com/programisto-labs/internal-portal-desktop/issues/234)) ([8dee109](https://github.com/programisto-labs/internal-portal-desktop/commit/8dee109693ebcc722ce51907b318215e3180a88f))
+
+
+### Corrections
+
+* **extensions:** garder l'icône du bouton quand une extension MV3 change d'icône ([#233](https://github.com/programisto-labs/internal-portal-desktop/issues/233)) ([c6201ce](https://github.com/programisto-labs/internal-portal-desktop/commit/c6201ce285440dc74616804569ae56a15011fcf5))
+
 ## [2.33.1](https://github.com/programisto-labs/internal-portal-desktop/compare/v2.33.0...v2.33.1) (2026-12-18)
 
 
