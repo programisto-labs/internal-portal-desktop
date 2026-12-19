@@ -39,3 +39,11 @@ Tests : `scripts/test-pinned-tabs.js`.
 La page envoie aussi `pinnedHref` sur chaque onglet épinglé de la liste. `sanitizeTabRecord` doit le
 garder (chaîne http(s) ou chemin du portail, seulement si `pinned`) ; sinon « Revenir à l'URL
 épinglée » repart de l'adresse actuelle après un redémarrage.
+
+## Favoris dans le menu de l'onglet
+
+La page peut demander `favorite-add` (« Ajouter aux favoris… ») ou `favorite-remove` (« Retirer des
+favoris »), dans le même groupe que l'épingle (`TAB_PIN_ACTIONS`, `src/browser-tabs/tab-menu.js`). Avec
+les onglets à gauche, la page ne demande plus `pin` : les favoris en tiennent lieu. Desktop ne fait que
+renvoyer l'action à la page (`onTabContextMenuAction`), qui enregistre le favori. Un ancien Desktop
+ignore ces deux entrées.

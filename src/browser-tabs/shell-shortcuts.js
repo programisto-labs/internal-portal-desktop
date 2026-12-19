@@ -9,6 +9,7 @@
  * - ⌘⌥1–9 (macOS) / Ctrl+Maj+1–9 : agent N de la colonne ;
  * - ⌘D favori, ⌘Y historique, ⌘/ liste des raccourcis ;
  * - ⌘⇧A / Ctrl+Maj+A : rechercher dans les onglets (comme Chrome).
+ * - ⌘⇧\ : onglets côte à côte ; ⌘⇧E : l'agent à côté de la page.
  * - ⌃⌘P (macOS) / Ctrl+Alt+P : incruster l'onglet (docs/tab-preview.md, pas ⌘⇧P, palette des pages comme vscode.dev).
  * La touche physique (`input.code`) compte : sur un clavier AZERTY, ⌘1 donne `key` = « & ».
  *
@@ -60,6 +61,9 @@ function resolveRelayedShellShortcut(input, isMac) {
   if (key === '/') return 'show-shortcuts';
   if (shift) {
     if (key === 'a') return 'search-tabs';
+    // ⌘⇧\ : onglets côte à côte ; ⌘⇧E : l'agent à côté de la page.
+    if (input.code === 'Backslash' || key === '\\' || key === '|') return 'toggle-split';
+    if (input.code === 'KeyE' || key === 'e') return 'agent-beside';
     if (input.code === 'BracketRight' || key === '}') return 'next-tab';
     if (input.code === 'BracketLeft' || key === '{') return 'previous-tab';
     return null;

@@ -2191,6 +2191,11 @@ function takeSpareTabWindow(tab, { bounds, inactive = false, expectedHref = null
   return win;
 }
 
+/** Fenêtre de l'agent : conversation seule (`?lascoAgentWindow=1`), ouverte par la page. */
+function isAgentWindowHref(href) {
+  return typeof href === 'string' && /[?&]lascoAgentWindow=1(?:&|#|$)/.test(href);
+}
+
 /**
  * ⌘N / Ctrl+N (« Nouvelle fenêtre ») : a detached window on the portal's new-tab page `href`,
  * cascaded from `sourceWindow`. Takes the spare when it is loaded on `href` (instant), else a fresh
@@ -2203,6 +2208,20 @@ function openNewTabWindow(href, sourceWindow) {
   const at = sourceBounds ? { x: sourceBounds.x, y: sourceBounds.y } : screen.getCursorScreenPoint();
   const workArea = screen.getDisplayNearestPoint(at).workArea;
   const bounds = buildNewWindowBounds({ sourceBounds, workArea });
+  // Fenêtre de l'agent (conversation seule, `?lascoAgentWindow=1`) : jamais de fenêtre de réserve, ni prise
+  // ni préparée sur cette adresse (une réserve sur l'agent servirait ensuite à un onglet détaché).
+  if (isAgentWindowHref(href)) {
+    // Fenêtre étroite, à droite de l'écran, comme une conversation à côté de son travail.
+    const width = Math.min(560, workArea.width);
+    const height = Math.min(Math.max(640, Math.round(workArea.height * 0.85)), workArea.height);
+    const agentBounds = {
+      x: workArea.x + workArea.width - width - 24,
+      y: workArea.y + Math.max(0, Math.round((workArea.height - height) / 2)),
+      width,
+      height,
+    };
+    return createWindow({ role: 'detached', startHref: href, bounds: agentBounds });
+  }
   const spare = takeSpareTabWindow(null, { bounds, expectedHref: href });
   if (spare) return spare;
   const win = createWindow({ role: 'detached', startHref: href, bounds });
@@ -2440,7 +2459,8 @@ function createWindow({
     ...(VM_MODE && !bounds ? vmWindowBounds() : {}),
     ...(bounds || {}),
     /* Compact floor ~ Spotify desktop; sidebar auto-collapses in the web shell below ~1100px. */
-    minWidth: 800,
+    // Fenêtre de l'agent (conversation seule) : aussi étroite qu'une colonne ; les autres gardent 800 px.
+    minWidth: isAgentWindowHref(startHref) ? 360 : 800,
     minHeight: 500,
     title: 'Lasco',
     frame: false,
