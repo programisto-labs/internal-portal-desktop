@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.34.2](https://github.com/programisto-labs/internal-portal-desktop/compare/v2.34.1...v2.34.2) (2026-12-21)
+
+
+### Corrections
+
+* **window:** garder les fenêtres dans leur écran quand l'écran change ([#236](https://github.com/programisto-labs/internal-portal-desktop/issues/236)) ([50840f7](https://github.com/programisto-labs/internal-portal-desktop/commit/50840f7cf7fe8f6859df5810b4b447e8492fcbf6))
+
 ## [2.34.1](https://github.com/programisto-labs/internal-portal-desktop/compare/v2.34.0...v2.34.1) (2026-12-20)
 
 
