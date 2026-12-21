@@ -6,6 +6,7 @@ const bundledFront = require('./bundled-front');
 bundledFront.registerPrivilegedScheme();
 const { installPortalMediaPermissions } = require('./media-permissions');
 const { installScreenShare } = require('./browser-tabs/screen-share');
+const { fitBoundsToArea, installWindowDisplayFit } = require('./window-fit');
 const { openScreenSharePicker, findScreenShareSource } = require('./browser-tabs/screen-share-picker');
 const { configurePlatformPasskeys } = require('./passkeys');
 const fs = require('fs');
@@ -401,12 +402,7 @@ tabModelEvents.setMaxListeners(50);
 function visibleWindowBounds(bounds) {
   if (!bounds) return null;
   try {
-    const area = screen.getDisplayMatching(bounds).workArea;
-    const width = Math.min(bounds.width, area.width);
-    const height = Math.min(bounds.height, area.height);
-    const x = Math.min(Math.max(bounds.x, area.x), area.x + area.width - width);
-    const y = Math.min(Math.max(bounds.y, area.y), area.y + area.height - height);
-    return { x, y, width, height };
+    return fitBoundsToArea(bounds, screen.getDisplayMatching(bounds).workArea) || { ...bounds };
   } catch (_) {
     return { width: bounds.width, height: bounds.height };
   }
@@ -4826,6 +4822,8 @@ if (!app.requestSingleInstanceLock()) {
       startVmMode();
       return;
     }
+    // Écran débranché ou résolution changée : les fenêtres restent dans leur écran, comme au démarrage.
+    installWindowDisplayFit({ screen, BrowserWindow });
     await activateBundledFront();
     registerLascoProtocolClient();
     installApplicationMenu();
